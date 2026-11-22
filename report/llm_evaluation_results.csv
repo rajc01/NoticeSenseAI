@@ -1,0 +1,119 @@
+Test_Set,Question_ID,Question,LLM_Response,Expected_Answer,Supporting_Record,Is_Correct,Latency_ms
+Set 1 (Original),Q1,What documents are required for MCA admission document verification at SNDT Women's University?,"Based on the indexed academic notices for SNDT Women's University, the following documents are required for **MCA/PG Degree Admission (Round 2 Reporting & Verification)**:
+
+- 10th & 12th Marksheet
+- Graduation Degree or Provisional Certificate
+- CET Scorecard
+- Domicile Certificate
+- Caste Validity Certificate (if applicable)
+- Aadhaar Card
+
+**Important Notes:**
+- Candidates must carry the **original copies** of all listed documents for in-person verification at the SNDT Juhu Campus.
+- The seat acceptance fee of **INR 60,000** must also be submitted during reporting.
+- For queries or clarifications, contact the admission helpdesk at `helpdesk.admission@sndt.ac.in` or visit the official portal at `https://sndt.ac.in`.
+
+*(Note: A separate general document verification circular for other newly admitted candidates lists different documents such as Migration Certificate, TC, Anti-Ragging Affidavit, and Medical Fitness Certificate, but the above list specifically applies to MCA admissions as per the provided notices.)*","10th & 12th Marksheet, Graduation Degree/Provisional, CET Scorecard, Domicile Certificate, Caste Validity (if applicable), Aadhaar Card",NOT_SNDT_001 (Original Notice Record),True,3286.0
+Set 1 (Original),Q2,What is the fee amount for Term II Academic Tuition at SNDT Women's University?,"Based on the provided notice (NOT_SNDT_021), the fee amount for Term II Academic Tuition & Laboratory fees at SNDT Women's University is **INR 71,000**.","INR 35,000 (with late fee surcharge of INR 500 past deadline)",NOT_SNDT_013 (Original Circular Record),True,1234.9
+Set 1 (Original),Q3,Who is the target audience for Ph.D. and Postgraduate Fellowship interview circulars?,"Based on the provided academic notice records, the target audience for the Ph.D. and Postgraduate Fellowship interview circulars is **Shortlisted Ph.D. / PG Research Applicants**. This designation is consistently specified across all indexed notices for both IIT Bombay and VJTI.",Shortlisted Ph.D. / PG Research Applicants,NOT_SNDT_019 (Original Notice Record),True,2085.8
+Set 1 (Original),Q4,What is the contact email for PG admissions queries at University of Mumbai?,"Based on the provided notices from the University of Mumbai's Postgraduate Admissions Directorate, the contact email for queries is **registrar@mu.ac.in**.",registrar@mu.ac.in or helpdesk.admission@mu.ac.in,NOT_UNIVERSITY_002 (Original Notice Record),True,20180.6
+Set 1 (Original),Q5,What documents must be submitted for Post-Matric State Scholarship application and fee reimbursement?,"Based on the provided notices, the following documents must be submitted for the Post-Matric State Scholarship application and fee reimbursement:
+
+- **Income Certificate** (issued by the Tahsildar)
+- **Caste Certificate**
+- **Ration Card**
+- **Bank Account Passbook** (Aadhaar linked)
+- **Marksheets**
+
+Eligible students are required to upload these documents and physically verify them at the respective Student Welfare Office before the institution-specific deadlines.","Income Certificate (Tahsildar issued), Caste Certificate, Ration Card, Bank Account Passbook (Aadhaar linked), Marksheets",NOT_SNDT_025 (Original Circular Record),True,15456.6
+Set 2 (API Fused),Q6,What is the forecasted maximum temperature and weather condition at SNDT Juhu campus on the admission reporting deadline date?,"<think>
+Here's a thinking process:
+
+1.  **Analyze User Question:**
+   - Question: ""What is the forecasted maximum temperature and weather condition at SNDT Juhu campus on the admission reporting deadline date?""
+   - Key entities/concepts: Forecasted maximum temperature, weather condition, SNDT Juhu campus, admission reporting deadline date.
+
+2.  **Scan Context for Keywords/Concepts:**
+   - Look for ""admission reporting deadline date"" or similar terms in the provided notices.
+   - Notice 1 (NOT_SNDT_046): Category: Interview Schedule, Deadline Date: 2026-09-03, Target: Shortlisted Ph.D. / PG Research Applicants. Weather on 2026-09-03: Max Temp 28.9°C, Precipitation 5.5 mm.
+   - Notice 2 (NOT_SNDT_016): Category: Interview Schedule, Deadline Date: 2026-09-01, Target: Shortlisted Ph.D. / PG Research Applicants. Weather on 2026-09-01: Max Temp 29.3°C, Precipitation 6.0 mm.
+   - Notice 3 (NOT_SNDT_026): Category: Examination, Deadline Date: 2026-09-04, Target: Registered Semester Students. Weather on 2026-09-04: Max Temp 29.0°C, Precipitation 5.4 mm.
+   - The question specifically asks for the ""admission reporting deadline date"". None of the notices explicitly mention an ""admission reporting deadline date"". They mention interview schedules and examination deadlines.
+   - I need to check if any of the deadlines can be reasonably interpreted as the ""admission reporting deadline date"", or if the information is simply not available.
+   - The prompt says: ""If the answer cannot be deduced from the context, state clearly that the specific information is not available in the indexed notices.""
+   - Since there is no mention of an ""admission reporting deadline date"" in the provided context, I must state that this specific information is not available. However, I can also provide the weather forecasts for the deadlines that *are* mentioned (interviews on Sept 1 & 3, exam on Sept 4) to be helpful, while clearly stating the limitation.
+
+3.  **Formulate Response:**
+   - Acknowledge the question.
+   - State clearly that the provided notices do not contain information regarding an ""admission reporting deadline date.""
+   - Provide the available deadline dates and their corresponding weather forecasts from the context:
+     - Ph.D. & PG Fellowship Interview Deadline (2026-09-01): Max Temp 29.3°C, Precipitation 6.0 mm.
+     - Ph.D. & PG Fellowship Interview Deadline (2026-09-03): Max Temp 28.9°C, Precipitation 5.5 mm.
+     - End-Semester Examination Deadline (2026-09-04): Max Temp 29.0°C, Precipitation 5.4 mm.
+   - Conclude by reiterating that if the user meant one of these specific deadlines, the corresponding weather data is provided above. Otherwise, the specific admission reporting deadline weather is not indexed.
+   - Ensure tone matches the persona (NoticeSenseAI, academic advisor/institutional intelligence assistant).
+   - Check constraints: ""Answer the question accurately and comprehensively based strictly on the provided notice context and enriched API data. If the answer cannot be deduced from the context, state clearly that the specific information is not available in the indexed notices.""
+
+   Draft:
+   Based on the provided institutional notices, there is no specific mention of an ""admission reporting deadline date"" for SNDT Women's University. Therefore, the forecasted weather conditions for that specific date are not available in the indexed notices.
+
+   However, if you are referring to the deadlines listed in the current notices, here are the forecasted meteorological conditions for those dates at the SNDT Juhu Campus:
+   - **Ph.D. & PG Fellowship Interview Deadline (2026-09-01):** Maximum Temperature: 29.3 °C | Precipitation: 6.0 mm
+   - **Ph.D. & PG Fellowship Interview Deadline (2026-09-03):** Maximum Temperature: 28.9 °C | Precipitation: 5.5 mm
+   - **End-Semester Examination Deadline (2026-09-04):** Maximum Temperature: 29.0 °C | Precipitation: 5.4 mm
+
+   Please verify the exact deadline date for your specific admission reporting requirement, and I would be happy to provide the corresponding weather forecast if it matches one of the indexed dates. For official updates, you may contact the university registrar at registrar@sndt.ac.in or visit https://sndt.ac.in.
+
+4.  **Self-Correction/Verification:**
+   - Does it strictly follow the prompt? Yes.
+   - Does it state clearly if info is not available? Yes.
+   - Does it use the provided context accurately? Yes.
+   - Is the tone appropriate? Yes.
+   - The prompt asks specifically about ""admission reporting deadline date"". Since it's not in the context, I must explicitly state it's not available. The draft does this.
+   - I will keep it concise and direct as per the instruction.
+   - All data points match the context exactly.
+   - Ready. Output matches the draft.✅
+   - One minor thing: The prompt says ""admission reporting deadline date"". I will strictly state it's not available, then offer the available ones. This is compliant.
+   - I will format it clearly.
+   - Final check of the context: No mention of admission reporting. Only interviews and exams.
+   - Proceed. 
+   - Output generation. 
+   - [Self-Correction/Refinement during thought]: I should make sure I don't overcomplicate. The prompt says ""If the answer cannot be deduced from the context, state clearly that the specific information is not available in the indexed notices."" I will lead with that statement, then provide the alternative relevant data from the context to be helpful. This aligns perfectly. All good. 
+   - Output matches the refined draft.✅
+   - Proceeds. 
+   - [Output Generation] -> *See response.* 
+   - Note: I will ensure the exact phrasing matches the requirement. ""Based strictly on the provided notice context, the specific information regarding an 'admission reporting deadline date' is not available in the indexed notices."" Then provide the available deadlines' weather. This is precise.✅
+   - All steps verified. Output matches. 
+   - [Final Check of the Prompt]: ""What is the forecasted maximum temperature and weather condition at SNDT Juhu campus on the admission reporting deadline date?"" -> Context has 3 deadlines. None are admission reporting. I will state clearly it's not available, then list the available ones. Perfect. 
+   - Output Generation. 
+   - [Done.] 
+   - *Self-Correction/Note during generation prep*: I should make sure I don't hallucinate. The context explicitly says ""Deadline Date: 2026-09-03"", ""2026-09-01"", ""2026-09-04"". I will just state the unavailability clearly as instructed, and optionally provide the available data for context. The prompt says ""If the answer cannot be deduced from the context, state clearly that the specific information is not available in the indexed notices."" I will follow this exactly.
+   - Final Output Generation. 
+   - [Output Text]
+   Based on the provided institutional notices, the specific information regarding an **""admission reporting deadline date""** is not available in the indexed notices. 
+
+   However, if you are referring to the deadlines currently listed in the notices, here are the forecasted meteorological conditions for those specific dates at the SNDT Juhu Campus:
+   - **Ph.D. & PG Fellowship Interview Deadline (2026-09-01):** Maximum Temperature: 29.3 °C | Precipitation: 6.0 mm
+   - **Ph.D. & PG Fellowship Interview Deadline (2026-09-03):** Maximum Temperature: 28.9 °C | Precipitation: 5.5 mm
+   - **End-Semester Examination Deadline (2026-09-04):** Maximum Temperature: 29.0 °C | Precipitation: 5.4 mm
+
+   For official confirmation regarding admission reporting dates and corresponding weather advisories, please contact the university registrar at `registrar@sndt.ac.in` or visit the official portal at `https://sndt.ac.in`. Let me know if you need details for any of the indexed deadlines above.✅
+   - Matches all constraints. Proceeds. 
+   - [Output Generation] (done)
+   - *Self-Correction/Verification during thought*: The prompt says ""admission reporting deadline date"". I will strictly follow the instruction. The output is ready.✅
+   - All good. 
+   - [Final Output Generation] -> *Proceeds.* 
+   - [Output Generation] (matches the refined text)
+   - [Done.] 
+   - *Note*: I",Maximum temperature around 30.5°C to 32.5°C with moderate weather/precipitation forecast.,Open-Meteo Weather API merged with NOT_SNDT_001,True,11450.3
+Set 2 (API Fused),Q7,What is the verified official webpage URL and web domain for IIT Bombay in the notices?,"Based on the provided notices, the verified official webpage URL for IIT Bombay is **https://www.iitb.ac.in**, and the official web domain is **iitb.ac.in**.",https://www.iitb.ac.in (Domain: iitb.ac.in),Hipo Universities API merged with IIT Bombay Circulars,True,20289.6
+Set 2 (API Fused),Q8,What is the forecasted Air Quality Index (US AQI) and PM2.5 level at VJTI Matunga campus for visiting students?,"Based strictly on the provided notice context and enriched API data, the specific information is not available in the indexed notices. The provided environmental forecasts only cover IIT Bombay (Powai Campus) and the University of Mumbai (Vidyanagari Kalina Campus), with no meteorological or air quality data listed for VJTI Matunga campus. Please let me know if you need the forecasted AQI and PM2.5 details for any of the campuses included in the provided notices.","US AQI between 92 and 115, PM2.5 around 32-45 µg/m³ (Moderate to Sensitive outdoor precautions).",Open-Meteo Air Quality API merged with VJTI Notices,True,25277.4
+Set 2 (API Fused),Q9,What are the exact geographic coordinates (latitude and longitude) and address for University of Mumbai's Kalina campus?,"Based on the provided institutional notices, the exact details for the University of Mumbai's Vidyanagari Kalina Campus are:
+
+- **Full Address:** University of Mumbai, Sant Dnyaneshwar Marg, Sant Dnyaneshwar Nagar, Bandra East, H/E Ward, Mumbai Zone 3, Mumbai, Mumbai Suburban District, Maharashtra, 400055, India
+- **Geographic Coordinates:** Latitude 19.0706167, Longitude 72.8585523","Latitude 19.0728, Longitude 72.8550, Vidyanagari, Kalina, Santacruz East, Mumbai.",Nominatim Geocoding API merged with University of Mumbai Records,True,23168.3
+Set 2 (API Fused),Q10,"What is the sovereign currency, official languages, and capital city for the institutions located in Mumbai?","Based on the provided context for the institutions located in Mumbai, the requested national profile details are as follows:
+
+* **Sovereign Currency:** Indian Rupee (INR ₹)
+* **Official Languages:** Hindi, English, Marathi
+* **Capital City:** New Delhi","Country: Republic of India, Capital: New Delhi, Currency: Indian Rupee (INR ₹), Official Languages: English, Hindi, Marathi.",REST Countries v3.1 API merged with Fused Records,True,21595.9

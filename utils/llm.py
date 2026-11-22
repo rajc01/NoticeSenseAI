@@ -7,7 +7,7 @@ load_dotenv()
 def get_llm():
 
     llm = ChatGroq(
-        model="llama-3.1-8b-instant",
+        model="qwen/qwen3.6-27b",
         api_key=os.getenv("GROQ_API_KEY"),
         temperature=0
     )
