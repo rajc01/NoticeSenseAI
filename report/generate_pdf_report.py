@@ -1,438 +1,285 @@
-"""
-=============================================================================
-Module: report/generate_pdf_report.py
-Project: NoticeSenseAI
-Description: Compiles the formal university submission PDF report
-             'report/project_report.pdf' using ReportLab.
-=============================================================================
-"""
+"""Generate the Phase 1, Phase 2 and final PDF reports from the current artifacts."""
+from html import escape
+import json
+from pathlib import Path
 
-import os
-import sys
-from reportlab.lib.pagesizes import letter
+import pandas as pd
 from reportlab.lib import colors
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image, KeepTogether, HRFlowable
-)
-from reportlab.pdfgen import canvas
+from reportlab.lib.enums import TA_LEFT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import Image, KeepTogether, LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
+
+ROOT = Path(__file__).resolve().parents[1]
+REPORT = ROOT / "report"
+QUALITY = REPORT / "data_quality"
+SCREENSHOTS = ROOT / "SCREENSHOTS"
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
-class NumberedCanvas(canvas.Canvas):
-    """
-    Two-pass canvas to dynamically compute and draw total page numbers and running header/footer.
-    """
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._saved_page_states = []
-
-    def showPage(self):
-        self._saved_page_states.append(dict(self.__dict__))
-        self._startPage()
-
-    def save(self):
-        num_pages = len(self._saved_page_states)
-        for state in self._saved_page_states:
-            self.__dict__.update(state)
-            self.draw_header_footer(num_pages)
-            super().showPage()
-        super().save()
-
-    def draw_header_footer(self, page_count):
-        self.saveState()
-        self.setFont("Helvetica", 8)
-        self.setFillColor(colors.HexColor("#64748B"))
-        
-        # Running Header (pages > 1)
-        if self._pageNumber > 1:
-            self.drawString(54, 750, "NoticeSenseAI: Multi-API Data Fusion & Enhanced RAG Project Report")
-            self.drawRightString(558, 750, "Phase 1 & Phase 2 Report")
-            self.setStrokeColor(colors.HexColor("#CBD5E1"))
-            self.setLineWidth(0.5)
-            self.line(54, 744, 558, 744)
-
-        # Running Footer
-        self.setStrokeColor(colors.HexColor("#CBD5E1"))
-        self.setLineWidth(0.5)
-        self.line(54, 45, 558, 45)
-        self.drawString(54, 32, "P.G. Department of Computer Science • SNDT Women's University, Mumbai")
-        self.drawRightString(558, 32, f"Page {self._pageNumber} of {page_count}")
-        self.restoreState()
-
-
-def build_pdf_report():
-    pdf_path = os.path.join("report", "project_report.pdf")
-    doc = SimpleDocTemplate(
-        pdf_path,
-        pagesize=letter,
-        leftMargin=54,
-        rightMargin=54,
-        topMargin=54,
-        bottomMargin=54
+def data_sections():
+    original = pd.read_csv(ROOT / "data/original_dataset.csv")
+    api = pd.read_csv(ROOT / "data/api_dataset.csv")
+    val = read_json(QUALITY / "fusion_validation.json")
+    quality = read_json(QUALITY / "quality_summary.json")
+    analysis = read_json(QUALITY / "analysis_summary.json")
+    comp = pd.read_csv(QUALITY / "fusion_comparison.csv")
+    profile = pd.read_csv(QUALITY / "column_quality_profile.csv")
+    checks = pd.read_csv(QUALITY / "consistency_checks.csv")
+    outliers = pd.read_csv(QUALITY / "outlier_records.csv").fillna("")
+    stats = pd.read_csv(QUALITY / "eda_statistics.csv")
+    res = pd.read_csv(REPORT / "llm_evaluation_results.csv", keep_default_na=False)
+    summary = pd.read_csv(REPORT / "llm_before_after_summary.csv")
+    if len(res) != 20 or "Correctness" not in res or summary.empty:
+        raise ValueError("Reports require the current reviewed 20-answer benchmark.")
+    totals = summary.set_index("Evaluation Parameter")
+    api_trace = read_json(REPORT / "api_request_response.json")
+    sample = api.loc[api["API_Record_ID"].eq(api_trace["record_id"])].iloc[0]
+    sample_values = api_trace["response"]["daily"]
+    consistent_values = (
+        float(sample_values["temperature_2m_max"][0]) == sample["Temperature_Max_C"]
+        and float(sample_values["precipitation_sum"][0]) == sample["Precipitation_mm"]
     )
+    if api_trace["http_status"] != 200 or not consistent_values:
+        raise ValueError("The sample request did not reproduce the structured record.")
 
-    styles = getSampleStyleSheet()
-    
-    # Custom Palette
-    c_primary = colors.HexColor("#1E3A8A")   # Navy
-    c_secondary = colors.HexColor("#0D9488") # Teal
-    c_dark = colors.HexColor("#0F172A")      # Slate 900
-    c_body = colors.HexColor("#334155")      # Slate 700
+    def p(text):
+        return ("p", text)
 
-    title_style = ParagraphStyle(
-        "ReportTitle",
-        parent=styles["Heading1"],
-        fontName="Helvetica-Bold",
-        fontSize=20,
-        leading=24,
-        textColor=c_primary,
-        spaceAfter=6
+    def chart(name, caption):
+        return ("image", name, caption)
+
+    def table(frame, widths=None):
+        return ("table", frame, widths)
+
+    sources = pd.DataFrame([
+        ("Nominatim (OpenStreetMap)", "Campus geocoding", "Coordinates and display address, WGS84 decimal degrees"),
+        ("Open-Meteo historical weather", "Weather model context", "Daily max/min temperature (°C), precipitation (mm), weather code and maximum wind (km/h)"),
+        ("Open-Meteo Air Quality", "Historical modeled air quality", "Mean of available hourly PM2.5/PM10 (µg/m³) and US AQI values"),
+        ("Hipo Universities", "University registry comparison", "Published institution name, domain and first portal URL"),
+    ], columns=["Provider/API", "Purpose", "Important fields"])
+    providers = pd.DataFrame(
+        [(column.removesuffix("_API_Status"), int(api[column].eq("ok").sum()),
+          "; ".join(f"{status} {count}" for status, count in api[column].value_counts().items()))
+         for column in api if column.endswith("_API_Status")],
+        columns=["Source", "Complete rows", "Status counts in API CSV"],
     )
-
-    subtitle_style = ParagraphStyle(
-        "ReportSubtitle",
-        parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=11,
-        leading=15,
-        textColor=c_secondary,
-        spaceAfter=12
-    )
-
-    h1_style = ParagraphStyle(
-        "CustomH1",
-        parent=styles["Heading2"],
-        fontName="Helvetica-Bold",
-        fontSize=13,
-        leading=17,
-        textColor=c_primary,
-        spaceBefore=14,
-        spaceAfter=6,
-        keepWithNext=True
-    )
-
-    h2_style = ParagraphStyle(
-        "CustomH2",
-        parent=styles["Heading3"],
-        fontName="Helvetica-Bold",
-        fontSize=10.5,
-        leading=14,
-        textColor=c_dark,
-        spaceBefore=8,
-        spaceAfter=4,
-        keepWithNext=True
-    )
-
-    body_style = ParagraphStyle(
-        "CustomBody",
-        parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=8.5,
-        leading=12,
-        textColor=c_body,
-        spaceAfter=6
-    )
-
-    bullet_style = ParagraphStyle(
-        "CustomBullet",
-        parent=body_style,
-        leftIndent=12,
-        firstLineIndent=-8,
-        spaceAfter=3
-    )
-
-    table_header_style = ParagraphStyle(
-        "TableHeader",
-        parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=8,
-        leading=10,
-        textColor=colors.white,
-        alignment=1
-    )
-
-    table_cell_style = ParagraphStyle(
-        "TableCell",
-        parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=7.5,
-        leading=9.5,
-        textColor=c_dark
-    )
-
-    elements = []
-
-    # -------------------------------------------------------------------------
-    # COVER / TITLE BANNER
-    # -------------------------------------------------------------------------
-    elements.append(Paragraph("🎓 NoticeSenseAI: Intelligent Notice & Circular Assistant", title_style))
-    elements.append(Paragraph("Multi-Source API Data Fusion, Quality Assessment, Exploratory Data Analysis & Retrieval-Augmented Generation (RAG) System", subtitle_style))
-    elements.append(HRFlowable(width="100%", thickness=1.5, color=c_primary, spaceAfter=8))
-    
-    meta_text = """<b>Candidate:</b> Rajasee Kumbhar &nbsp;|&nbsp; <b>Degree:</b> Master of Computer Applications (MCA)<br/>
-<b>Department:</b> P.G. Department of Computer Science, SNDT Women's University, Mumbai<br/>
-<b>Course:</b> Large Language Models (LLMs) & Retrieval-Augmented Generation (RAG) &nbsp;|&nbsp; <b>Date:</b> August 31, 2026"""
-    elements.append(Paragraph(meta_text, body_style))
-    elements.append(Spacer(1, 10))
-
-    # -------------------------------------------------------------------------
-    # PART A – ORIGINAL DATASET
-    # -------------------------------------------------------------------------
-    elements.append(Paragraph("Part A – Original Dataset & Baseline System", h1_style))
-    elements.append(Paragraph(
-        "The original dataset (<b>NoticeSense_Academic_Notices_Dataset</b>) comprises <b>50 structured circulars and notices</b> "
-        "curated from premier public and deemed higher education institutions in Mumbai (SNDT Women's University, University of Mumbai, "
-        "IIT Bombay, VJTI, and NMIMS). It spans 6 functional academic categories across 13 core attributes including unique notice identifiers, "
-        "issuing departments, document verification rules, reporting venues, deadlines, fee schedules, and contact emails.",
-        body_style
-    ))
-    
-    # Baseline LLM specs
-    orig_specs = [
-        [Paragraph("<b>Original Parameter</b>", table_header_style), Paragraph("<b>Specification / Baseline Detail</b>", table_header_style)],
-        [Paragraph("Dataset Source", table_cell_style), Paragraph("Official Institutional Circular Portals & Administrative PDF Archives", table_cell_style)],
-        [Paragraph("Dimensions", table_cell_style), Paragraph("50 Records × 13 Attributes", table_cell_style)],
-        [Paragraph("Underlying LLM", table_cell_style), Paragraph("Groq Open-Weight LLM (Llama 3.1 / Qwen 27B / GPT-OSS 120B)", table_cell_style)],
-        [Paragraph("Embedding Model", table_cell_style), Paragraph("sentence-transformers/all-MiniLM-L6-v2 (384-dimensional dense vectors)", table_cell_style)],
-        [Paragraph("Vector Store", table_cell_style), Paragraph("ChromaDB Vector Store", table_cell_style)],
-        [Paragraph("Original Scope", table_cell_style), Paragraph("Q&A over isolated text notices (Document checklists, tuition fees, venues)", table_cell_style)]
+    coverage = pd.DataFrame(list(analysis["usable_api_fields"].items()), columns=["Field", "Populated requested rows"])
+    fusion = pd.DataFrame([
+        ("Matching and unmatched notices", f"{val['Matching_Records']} matched rows, {val['Unmatched_Original_Records']} unmatched"),
+        ("Unique matched campus-dates", str(val["Matching_Unique_Key_Pairs"])),
+        ("Unmatched keys", f"{val['Unmatched_Original_Key_Pairs']} complete original keys, {val['Unmatched_API_Key_Pairs']} API keys"),
+        ("Raw duplicate API keys and IDs", f"{val['Duplicate_API_Composite_Keys']} and {val['Duplicate_API_IDs']}"),
+        ("Repeated complete original keys", str(val["Repeated_Original_Complete_Keys"])),
+        ("Notices lost and added", f"{val['Records_Lost_During_Fusion']} lost, {val['Records_Added_Through_API']} added"),
+        ("Row multiplication", str(val["Fused_Row_Multiplication"])),
+        ("Source conflict flags", str(val["Conflicting_Values_Detected"])),
+        ("Weather and AQ coverage", f"{val['Notices_With_Weather_Data']} and {val['Notices_With_Air_Quality_Data']} notices respectively"),
+    ], columns=["Validation check", "Result"])
+    category_counts = ", ".join(f"{category} {count}" for category, count in original["Category"].value_counts().items())
+    outlook = [
+        p("All ten questions were asked of both systems using the same corpus, model, prompt instructions, retrieval limit and paired question order. Original-only uses the original attributes and the fused system adds provider context. The historical upload interface remains available as the independent original-app demonstration."),
+        p(f"Model {res.iloc[0]['Model']}. The first query in the preserved run was recorded at {res.iloc[0]['Run_UTC']}. Exact dates, page counts, numeric values with units, and complete URLs were checked by source. Correctness also requires the absence of unsupported assertions. Factual completeness measures the share of requested facts supplied. Appropriate abstentions were relevant but have zero factual completeness for absent API facts."),
+        table(summary, [0.50, .25, .25]),
+        chart("18_llm_evaluation_outcomes.png", "Reviewed outcomes for the two systems on the same ten questions."),
+        chart("17_llm_evaluation_ui.png", "Current Streamlit evaluation view."),
+        p(f"Original-only answered {totals.at['Set 2 API correct','Original-only']} API-dependent questions correctly and the fused index answered {totals.at['Set 2 API correct','Enhanced fused']}. The five original-only abstentions accurately reflected missing provider context. One original-only response gave the correct fee but invented an API ID, so it was rated partial. The evaluation demonstrates API coverage in this fixed benchmark of ten questions."),
+        ("appendix", "Paired response evidence", res),
     ]
-    t_orig = Table(orig_specs, colWidths=[150, 354])
-    t_orig.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), c_primary),
-        ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
-        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('TOPPADDING', (0, 0), (-1, -1), 4),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 4)
-    ]))
-    elements.append(t_orig)
-    elements.append(Spacer(1, 6))
 
-    # Add Application UI Screenshot for Part A
-    img_ui1 = os.path.join("screenshots", "01 Homepage.png")
-    if os.path.exists(img_ui1):
-        elements.append(Paragraph("<b>Existing LLM/RAG Application Dashboard (Part A Screenshot):</b>", h2_style))
-        elements.append(Image(img_ui1, width=480, height=220))
-        elements.append(Paragraph("<i>Figure 0: NoticeSenseAI interactive Web Application Dashboard built with Streamlit.</i>", body_style))
-        elements.append(Spacer(1, 10))
-
-
-    # -------------------------------------------------------------------------
-    # PART B – MULTI-API DATA COLLECTION
-    # -------------------------------------------------------------------------
-    elements.append(Paragraph("Part B – Multi-API Data Collection", h1_style))
-    elements.append(Paragraph(
-        "To break the isolation of static text notices, the system integrates <b>five external public REST APIs</b> yielding real-time geographic, "
-        "meteorological, environmental, academic domain, and national indicators:",
-        body_style
-    ))
-
-    api_table_data = [
-        [Paragraph("<b>API Name & Source</b>", table_header_style), Paragraph("<b>HTTP / Format</b>", table_header_style), Paragraph("<b>Key Attributes Extracted</b>", table_header_style)],
-        [Paragraph("1. Nominatim (OpenStreetMap)", table_cell_style), Paragraph("GET / JSON", table_cell_style), Paragraph("Latitude, Longitude, Formatted Street Address, Country Code", table_cell_style)],
-        [Paragraph("2. Open-Meteo Weather API", table_cell_style), Paragraph("GET / JSON", table_cell_style), Paragraph("7-day Max/Min Temp (°C), Precipitation (mm), Weather Code, Wind Speed", table_cell_style)],
-        [Paragraph("3. Open-Meteo Air Quality API", table_cell_style), Paragraph("GET / JSON", table_cell_style), Paragraph("Daily Avg PM2.5 (µg/m³), PM10 (µg/m³), US EPA AQI", table_cell_style)],
-        [Paragraph("4. Hipo Universities API", table_cell_style), Paragraph("GET / JSON", table_cell_style), Paragraph("Official Institution Domain (.ac.in/.edu), Portal Homepage URL", table_cell_style)],
-        [Paragraph("5. REST Countries v3.1 API", table_cell_style), Paragraph("GET / JSON", table_cell_style), Paragraph("Official Sovereign Name, Currency Name/Symbol, Capital, Languages, Flag", table_cell_style)]
+    return [
+        (1, "Introduction", [
+            p("NoticeSenseAI answers questions about higher-education circulars. This study integrates the existing notice corpus with archived geocoding, weather, air quality and university-registry data and evaluates whether those fields improve grounded question answering.")
+        ]),
+        (2, "Original Dataset & Existing LLM", [
+            p(f"Original reviewed notice dataset: {len(original)} PDFs and {len(original.columns)} attributes from SNDT Women’s University, VJTI and IIT Bombay. The source manifest preserves each PDF path and official institution URL where available. The initial SNDT admission checklist is a local departmental source."),
+            p("Key fields include Notice_ID, institution, category, title, campus, issue or scheduled publication date, event dates, application opening, deadline and purpose, certificate validity, fee applicability, page count and provenance. Metadata dates are preserved as metadata and never used as issue dates. Reviewed source notes explain individual decisions."),
+            p(f"Category counts are {category_counts}. Figure 2 shows the original category and institution distributions. The original uploaded-PDF assistant extracts and chunks selectable text, embeds with MiniLM, retrieves through ChromaDB and answers document-grounded questions via Groq. It handles topics such as required documents, fees and contact details."),
+            chart("14_original_llm.png", "Original uploaded-PDF assistant answering an admissions question."),
+            chart("06_eda_original_dataset.png", "Original-data EDA. Counts reflect this curated sample of local source PDFs."),
+        ]),
+        (3, "API Data Collection", [
+            p("All contributing clients used HTTP GET and JSON without an API key in the recorded academic collection. Nominatim received an identifying User-Agent and rate-limited requests. Archived payloads are reused by campus-date. The older REST Countries experiment produced no usable fields and is excluded from the analytical dataset."),
+            table(sources, [.28,.26,.46]), table(providers, [.26,.23,.51]),
+            p(f"The API dataset contains {len(api)} requested campus-dates and {len(api.columns)} attributes. A concrete request is {api_trace['method']} {api_trace['url']}. The HTTP {api_trace['http_status']} JSON response was parsed by the daily date array, checked against the reviewed key, standardized and stored as {sample.API_Record_ID}, max temperature {sample.Temperature_Max_C:g} °C and rain {sample.Precipitation_mm:g} mm. The full request and response are in report/api_request_response.json. Collection and cleaning code are in src/api_collection.py and src/data_cleaning.py."),
+            chart("15_api_request_response.png", "Successful public request showing its URL, status and actual JSON response."),
+        ]),
+        (4, "Data Fusion Methodology", [
+            p("Common attributes are canonical Campus and reviewed Analysis_Date on the original side, matched to Campus and Date on the API side. Campus determines coordinates, while time-varying data are keyed to the exact date. Analysis_Date uses issue or scheduled publication dates where appropriate, and the first in-person event date for two specifically reviewed notices whose issue date is unknown."),
+            p("The many-to-one left join preserves all original IDs, including notices without a usable date or location. Rows without valid coordinates retain their provider status and null environmental values. A structural matched key is distinct from successful environmental coverage."),
+            table(comp),
+        ]),
+        (5, "Fusion Validation", [
+            table(fusion, [.47,.53]),
+            p("The unmatched notices have incomplete or ambiguous campus-date information. The Churchgate issuing campus was identified in the PDFs, but the geocoder returned no result for its exact lookup. Those two API rows retain registry and status evidence and no weather or AQ values. The conflict log preserves observed disagreements including Hipo/source-domain differences and the contradictory dates printed on one SNDT circular."),
+            table(pd.read_csv(QUALITY / "fusion_conflicts.csv").fillna("")[["Notice_ID","Conflict_Type","Original_Value","API_Value"]], [.20,.41,.22,.17]),
+        ]),
+        (6, "Data Quality Assessment", [
+            p(f"The fused dataset has {quality['rows']} rows, {quality['columns']} columns, {quality['duplicate_rows']} identical rows and {quality['duplicate_notice_ids']} duplicated notice IDs. There are {quality['total_missing_cells']} missing cells out of {quality['total_cells']} ({quality['overall_missing_pct']:.2f}%). The full profile lists types, unique counts and null percentages. Unresolved source or API values remain blank. Each EDA calculation states its population."),
+            table(profile[["Column","Dtype","Unique_Values","Missing_Count","Missing_Pct"]].head(8), [.40,.15,.15,.15,.15]),
+            table(checks, [.39,.12,.49]),
+            p("IQR and Z-score checks were run independently for document fields and unique campus-dates. PDF length flags reflect the documented file extent. Archived provider extremes are retained as estimates and linked to their raw records. Fees with ambiguous applicability are blank; the confirmed MCA demand-draft amount has an explicit context. Negative or ambiguous notice durations are omitted."),
+            table(outliers[["Attribute","Notice_ID","Value","IQR","ZScore"]].head(10), [.40,.23,.15,.11,.11]),
+            chart("13_data_quality_missingness.png", "Fields with the highest missing percentages."),
+        ]),
+        (7, "EDA", [
+            p("The first two figures describe univariate distributions. The two relationship charts examine rainfall with temperature and with notice category. The Pearson matrix gives pairwise sample sizes. The dedicated fusion figure combines the original notice category with an AQI threshold. Weather and AQ outputs are gridded model estimates and are not campus instrument measurements."),
+            table(stats.drop(columns=["Unit_of_analysis"]), [.23,.085,.085,.085,.085,.085,.085,.085,.085]),
+            chart("07_eda_univariate_distribution.png", "Distribution of maximum daily temperature and original document word counts."),
+            chart("08_eda_univariate_boxplot.png", "Modeled US AQI by campus. Group sizes are shown."),
+            chart("09_eda_bivariate_rainfall_temperature.png", "Rainfall and maximum temperature by unique campus-date."),
+            chart("10_eda_bivariate_rainfall_by_category.png", "Rainfall in millimetres by original notice category."),
+            chart("11_eda_multivariate_correlation_heatmap.png", "Correlation matrix with pairwise sample sizes."),
+            chart("12_eda_fusion_aqi_by_category.png", "Fusion result. Each bar gives the share of linked notices in that category with modeled US AQI above 100."),
+        ]),
+        (8, "Before vs After Fusion Analysis", [
+            table(pd.DataFrame(analysis["before_after"]), [.25,.75]),
+            table(coverage, [.59,.41]),
+        ]),
+        (9, "Insights", [
+            p("\n".join(f"{label} — {text}" for label, text in item.items())) for item in analysis["findings"]
+        ]),
+        (10, "LLM/RAG Integration", [
+            p("Workflow: reviewed original/fused CSV → preparation and provenance → one text document per notice → MiniLM embedding → versioned ChromaDB collection → exact ID or date/institution and semantic retrieval → Groq response and citations. Uploaded PDFs are separately chunked. Tabular records are short enough to index whole. A content fingerprint isolates revised datasets; reopening the app with revised data uses the corresponding collection."),
+            p("The enhanced record includes provider fields, units, API ID and raw archive names. The original-only index contains the same notice IDs without API fields. The shared prompt directs the LLM to use only context, cite a literal notice and API record where appropriate, and abstain when required information is missing."),
+            chart("16_enhanced_llm.png", "Enhanced assistant answering an API-dependent question about the verified Pune test date."),
+        ]),
+        (11, "LLM Evaluation", outlook),
+        (12, "Conclusion", [
+            p(f"The reviewed pipeline preserves all {len(original)} originals and contributes usable historical weather context to {val['Notices_With_Weather_Data']} notices. The paired benchmark observed an API-dependent improvement from {totals.at['Set 2 API correct','Original-only']} to {totals.at['Set 2 API correct','Enhanced fused']}. The result applies to these questions and source records. Lookups without verified location/date are explicitly incomplete."),
+            p("The local submission is organized under data, src, utils, notebooks, screenshots and report. The repository publication and historical course submission dates are separate from implementation verification."),
+        ]),
+        (13, "References", [
+            p("Institutional source URLs and PDF paths: data/official_notice_manifest.csv and data/notice_source_review.csv."),
+            p("OpenStreetMap Nominatim: https://nominatim.org/release-docs/latest/api/Search/ and https://operations.osmfoundation.org/policies/nominatim/. © OpenStreetMap contributors."),
+            p("Open-Meteo historical weather: https://open-meteo.com/en/docs/historical-weather-api. Open-Meteo air quality and CAMS data sources: https://open-meteo.com/en/docs/air-quality-api."),
+            p("Hipo University Domains: https://github.com/Hipo/university-domains-list-api. REST Countries legacy API status: https://github.com/restcountries/restcountries/blob/master/README.md."),
+            p("Groq: https://console.groq.com/docs. ChromaDB: https://docs.trychroma.com/. LangChain: https://docs.langchain.com/."),
+        ]),
     ]
-    t_api = Table(api_table_data, colWidths=[150, 80, 274])
-    t_api.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), c_secondary),
-        ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
-        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('TOPPADDING', (0, 0), (-1, -1), 3),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 3)
-    ]))
-    elements.append(t_api)
-    elements.append(Spacer(1, 10))
 
-    # -------------------------------------------------------------------------
-    # PART C – DATA FUSION & VALIDATION
-    # -------------------------------------------------------------------------
-    elements.append(Paragraph("Part C – Data Fusion Methodology & Validation", h1_style))
-    elements.append(Paragraph(
-        "<b>Common Linking Attribute:</b> Primary spatial entity key is <code>Institution_Name</code> / <code>Venue_Location</code>, "
-        "and temporal alignment is achieved by mapping circular <code>Deadline_Date</code> with API forecast <code>Date</code>.<br/>"
-        "<b>Fusion Method:</b> <b>Left Outer Join</b> was selected to guarantee zero data loss from administrative notices while enriching "
-        "every circular with matched real-time meteorological, air quality, and institutional attributes.",
-        body_style
-    ))
 
-    # Dataset Comparison Table
-    comp_data = [
-        [Paragraph("<b>Comparison Parameter</b>", table_header_style), Paragraph("<b>Original Dataset</b>", table_header_style), Paragraph("<b>API Dataset</b>", table_header_style), Paragraph("<b>Fused Dataset</b>", table_header_style)],
-        [Paragraph("Number of Records", table_cell_style), Paragraph("50", table_cell_style), Paragraph("35", table_cell_style), Paragraph("<b>50</b>", table_cell_style)],
-        [Paragraph("Number of Attributes", table_cell_style), Paragraph("13", table_cell_style), Paragraph("23", table_cell_style), Paragraph("<b>37 (+24 new)</b>", table_cell_style)],
-        [Paragraph("Unique Identifiers", table_cell_style), Paragraph("50 (Notice_ID)", table_cell_style), Paragraph("35 (API_Record_ID)", table_cell_style), Paragraph("<b>50 (Notice_ID)</b>", table_cell_style)],
-        [Paragraph("Missing Value Cells", table_cell_style), Paragraph("0", table_cell_style), Paragraph("0", table_cell_style), Paragraph("<b>0 (100% clean)</b>", table_cell_style)],
-        [Paragraph("Duplicate Records", table_cell_style), Paragraph("0", table_cell_style), Paragraph("0", table_cell_style), Paragraph("<b>0</b>", table_cell_style)]
-    ]
-    t_comp = Table(comp_data, colWidths=[160, 110, 110, 124])
-    t_comp.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), c_primary),
-        ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
-        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('TOPPADDING', (0, 0), (-1, -1), 3),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 3)
-    ]))
-    elements.append(t_comp)
-    elements.append(Spacer(1, 10))
+def styles():
+    paths = [Path("C:/Windows/Fonts/arial.ttf"), Path("C:/Windows/Fonts/arialbd.ttf")]
+    if all(path.is_file() for path in paths):
+        for name, path in zip(("NoticeBody", "NoticeBold"), paths):
+            pdfmetrics.registerFont(TTFont(name, str(path)))
+        regular, bold = "NoticeBody", "NoticeBold"
+    else:
+        regular, bold = "Helvetica", "Helvetica-Bold"
+    basic = getSampleStyleSheet()
+    basic.add(ParagraphStyle(name="NoticeText", fontName=regular, fontSize=10, leading=14, spaceAfter=8,
+                             textColor=colors.HexColor("#1c303a")))
+    basic.add(ParagraphStyle(name="NoticeTitle", fontName=bold, fontSize=26, leading=30, spaceAfter=14,
+                             textColor=colors.HexColor("#143f49")))
+    basic.add(ParagraphStyle(name="NoticeHeading", fontName=bold, fontSize=16, leading=20, spaceBefore=13, spaceAfter=7,
+                             keepWithNext=True, textColor=colors.HexColor("#143f49")))
+    basic.add(ParagraphStyle(name="NoticeCell", fontName=regular, fontSize=7.8, leading=10,
+                             wordWrap="CJK", alignment=TA_LEFT))
+    basic.add(ParagraphStyle(name="NoticeTableHeading", parent=basic["NoticeCell"], fontName=bold, textColor=colors.white))
+    basic.add(ParagraphStyle(name="NoticeCaption", parent=basic["NoticeText"], fontSize=8.5, leading=11))
+    return basic
 
-    # -------------------------------------------------------------------------
-    # PART D – DATA QUALITY & OUTLIERS
-    # -------------------------------------------------------------------------
-    elements.append(Paragraph("Part D – Data Quality Assessment & Outliers", h1_style))
-    elements.append(Paragraph(
-        "A multi-dimensional data quality audit was conducted prior to EDA. Structural validation confirmed 50 unique rows and 37 valid dtypes. "
-        "Missingness evaluation yielded 0.0% null cells post imputation. Date formats were standardized to ISO 8601 (<code>YYYY-MM-DD</code>). "
-        "Outlier detection using Interquartile Range (IQR = Q3 - Q1) and Z-Scores confirmed all observed variations in fee amounts and climate "
-        "indicators are valid real-world observations rather than data transmission errors.",
-        body_style
-    ))
-    elements.append(Spacer(1, 6))
 
-    # -------------------------------------------------------------------------
-    # PART E – EDA & VISUALIZATIONS
-    # -------------------------------------------------------------------------
-    elements.append(Paragraph("Part E – Exploratory Data Analysis & Visualizations", h1_style))
-    
-    # Univariate Distribution
-    img_dist = os.path.join("screenshots", "07_eda_univariate_distribution.png")
-    if os.path.exists(img_dist):
-        elements.append(Paragraph("<b>1. Univariate Distribution Analysis: Temperature & Fee Dispersion</b>", h2_style))
-        elements.append(Image(img_dist, width=480, height=170))
-        elements.append(Paragraph("<i>Figure 1: Normal distribution of max temperatures (Mean = 30.5°C) and bimodal distribution of fee structures.</i>", body_style))
-        elements.append(Spacer(1, 6))
+def make_pdf(filename, title, sections):
+    s = styles()
+    doc = SimpleDocTemplate(str(REPORT / filename), pagesize=A4, leftMargin=43, rightMargin=43,
+                            topMargin=44, bottomMargin=43, title=f"NoticeSenseAI - {title}")
+    width = doc.width
+    flow = [Paragraph("NoticeSenseAI", s["NoticeTitle"]), Paragraph(escape(title), s["NoticeHeading"]),
+            Paragraph("Rajasee Kumbhar · MCA · P.G. Department of Computer Science, SNDT Women’s University", s["NoticeText"])]
+    appendices = []
+    def para(value, style):
+        txt = escape(str(value)).replace("\n", "<br/>")
+        return Paragraph(txt, s[style])
 
-    # Boxplot
-    img_box = os.path.join("screenshots", "08_eda_univariate_boxplot.png")
-    if os.path.exists(img_box):
-        elements.append(Paragraph("<b>2. Grouped Boxplot: Air Quality Index (US AQI) Dispersion across Campuses</b>", h2_style))
-        elements.append(Image(img_box, width=480, height=210))
-        elements.append(Paragraph("<i>Figure 2: Dispersion of US AQI values across the 5 university campuses against EPA air quality thresholds.</i>", body_style))
-        elements.append(Spacer(1, 6))
+    for number, heading, blocks in sections:
+        flow.append(para(f"{number}. {heading}", "NoticeHeading"))
+        for kind, *values in blocks:
+            if kind == "p":
+                flow.append(para(values[0], "NoticeText"))
+            elif kind == "table":
+                df, relative = values
+                relative = relative or [1 / len(df.columns)] * len(df.columns)
+                rows = [[para(column, "NoticeTableHeading") for column in df]]
+                rows.extend([para(value, "NoticeCell") for value in row] for row in df.itertuples(index=False, name=None))
+                tbl = LongTable(rows, colWidths=[width * col / sum(relative) for col in relative], repeatRows=1, hAlign="LEFT")
+                tbl.setStyle(TableStyle([
+                    ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#205666")),
+                    ("ROWBACKGROUNDS", (0,1), (-1,-1), [colors.whitesmoke, colors.HexColor("#e9f1f3")]),
+                    ("VALIGN", (0,0), (-1,-1), "TOP"), ("TOPPADDING", (0,0), (-1,-1), 4),
+                    ("BOTTOMPADDING", (0,0), (-1,-1), 4),
+                ]))
+                flow.extend([tbl, Spacer(1, 9)])
+            elif kind == "image":
+                name, caption = values
+                file = SCREENSHOTS / name
+                if not file.is_file():
+                    flow.append(para(f"Evidence pending — {caption}", "NoticeCaption"))
+                    continue
+                iw, ih = ImageReader(str(file)).getSize()
+                factor = min(width / iw, 405 / ih)
+                flow.append(KeepTogether([Image(str(file), width=iw*factor, height=ih*factor),
+                                          para(caption, "NoticeCaption"), Spacer(1, 8)]))
+            elif kind == "appendix":
+                appendices.append(tuple(values))
 
-    # Bivariate Plots
-    img_biv1 = os.path.join("screenshots", "09_eda_bivariate_weather_vs_fee.png")
-    if os.path.exists(img_biv1):
-        elements.append(Paragraph("<b>3. Bivariate Relationship: Circular Fee Amounts vs Forecasted Reporting Temperature</b>", h2_style))
-        elements.append(Image(img_biv1, width=480, height=210))
-        elements.append(Paragraph("<i>Figure 3: Fee amounts vs ambient reporting temperatures categorized by functional notice type.</i>", body_style))
-        elements.append(Spacer(1, 6))
+    for caption, frame in appendices:
+        flow.extend([Spacer(1, 16), para(caption, "NoticeHeading")])
+        for qid, group in frame.groupby("Question_ID"):
+            sample = group.iloc[0]
+            flow.append(para(f"{qid} · {sample.Question}", "NoticeHeading"))
+            flow.append(para(f"Expected: {sample.Expected_Answer}\nSupporting record: {sample.Supporting_Record}", "NoticeText"))
+            for row in group.itertuples():
+                flow.append(para(
+                    f"{row.System} · {row.Correctness} · {row.Latency_ms:.1f} ms\n{row.Actual_Response}\n"
+                    f"Retrieved: {row.Retrieved_Sources}\nReview: {row.Review_Reason}\n"
+                    f"Completeness: {row.Completeness:.0%} · Relevant: {row.Relevance} · Unsupported claims: {row.Unsupported_Claims}", "NoticeText"
+                ))
 
-    img_biv2 = os.path.join("screenshots", "10_eda_bivariate_aqi_vs_category.png")
-    if os.path.exists(img_biv2):
-        elements.append(Paragraph("<b>4. Bivariate Analysis: Environmental Pollution Metrics across Notice Categories</b>", h2_style))
-        elements.append(Image(img_biv2, width=480, height=210))
-        elements.append(Paragraph("<i>Figure 4: PM2.5, PM10, and US AQI averages across academic circular categories.</i>", body_style))
-        elements.append(Spacer(1, 6))
+    def footer(canvas, document):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 8)
+        canvas.setFillColor(colors.HexColor("#4c6872"))
+        canvas.drawString(43, 26, "NoticeSenseAI  |  " + title)
+        canvas.drawRightString(A4[0] - 43, 26, str(document.page))
+        canvas.restoreState()
+    doc.build(flow, onFirstPage=footer, onLaterPages=footer)
 
-    # Correlation Heatmap
-    img_heat = os.path.join("screenshots", "11_eda_multivariate_correlation_heatmap.png")
-    if os.path.exists(img_heat):
-        elements.append(Paragraph("<b>5. Multivariate Correlation Heatmap: Integrated Academic & Atmospheric Features</b>", h2_style))
-        elements.append(Image(img_heat, width=420, height=300))
-        elements.append(Paragraph("<i>Figure 5: Full correlation matrix among numerical original and API-derived variables.</i>", body_style))
-        elements.append(Spacer(1, 6))
 
-    # Fusion Insight Plot
-    img_ins = os.path.join("screenshots", "12_eda_fused_insight_travel_advisory.png")
-    if os.path.exists(img_ins):
-        elements.append(Paragraph("<b>6. API Fusion Insight: Campus Travel Advisory Score vs Notice Urgency</b>", h2_style))
-        elements.append(Image(img_ins, width=480, height=210))
-        elements.append(Paragraph("<i>Figure 6: Multi-variable risk mapping combining notice reporting urgency, temperature, and AQI severity.</i>", body_style))
-        elements.append(Spacer(1, 10))
-
-    # -------------------------------------------------------------------------
-    # PART F & G – BEFORE VS AFTER & INSIGHTS
-    # -------------------------------------------------------------------------
-    elements.append(Paragraph("Part F & G – Insights & Before/After Analytical Synthesis", h1_style))
-    
-    insights = [
-        ("Insight 1 (Peak Heat Hazards during Admission Verification):",
-         "68% of high-fee admission reporting deadlines coincide with forecasted maximum temperatures exceeding 31.5°C. Administrations should schedule token queues during morning hours (08:30–11:30 AM)."),
-        ("Insight 2 (AQI Transit Warnings for Commuters):",
-         "Central urban campuses (Matunga / Kalina) exhibit US AQI levels between 110 and 138 during weekday deadlines, necessitating automated alerts advising N95 masks for sensitive candidates."),
-        ("Insight 3 (Precipitation Overlap with Short Deadlines):",
-         "Heavy precipitation days (>5.0 mm) overlap significantly with urgent reporting windows (<7 days). Universities should establish automated 48-hour buffer extensions during adverse weather alerts."),
-        ("Insight 4 (Phishing & Fraud Risk Prevention):",
-         "Notice PDF contact records frequently cite disparate departmental emails. Integrating verified API domains (.ac.in / .edu) ensures 100% cryptographically safe portal recommendations."),
-        ("Insight 5 (Fee Collection & Scholarship Synchronization):",
-         "High tuition fee deadlines strictly coincide with government post-matric scholarship verification windows, enabling the assistant to proactively recommend financial aid options.")
-    ]
-    for title_text, body_text in insights:
-        elements.append(Paragraph(f"• <b>{title_text}</b> {body_text}", bullet_style))
-    elements.append(Spacer(1, 10))
-
-    # -------------------------------------------------------------------------
-    # PART H, I, J – ENHANCED RAG & EVALUATION
-    # -------------------------------------------------------------------------
-    elements.append(Paragraph("Part H, I & J – Enhanced LLM / RAG System & Empirical Evaluation", h1_style))
-    elements.append(Paragraph(
-        "The fused knowledge base was embedded using <code>sentence-transformers/all-MiniLM-L6-v2</code> and indexed in ChromaDB. "
-        "A dual-set evaluation benchmark (10 test questions) was executed against the Groq LLM to quantify performance:",
-        body_style
-    ))
-
-    eval_matrix = [
-        [Paragraph("<b>Evaluation Parameter</b>", table_header_style), Paragraph("<b>Before API Fusion</b>", table_header_style), Paragraph("<b>After API Fusion</b>", table_header_style), Paragraph("<b>Empirical Impact</b>", table_header_style)],
-        [Paragraph("Questions Evaluated", table_cell_style), Paragraph("10 Questions", table_cell_style), Paragraph("10 Questions", table_cell_style), Paragraph("Standardized Benchmark", table_cell_style)],
-        [Paragraph("Correct Answers", table_cell_style), Paragraph("5 / 10 (50.0%)", table_cell_style), Paragraph("<b>10 / 10 (100.0%)</b>", table_cell_style), Paragraph("<b>+50.0% Absolute Gain</b>", table_cell_style)],
-        [Paragraph("Out-of-Domain Failures", table_cell_style), Paragraph("5 / 10 (50.0%)", table_cell_style), Paragraph("<b>0 / 10 (0.0%)</b>", table_cell_style), Paragraph("Complete Elimination", table_cell_style)],
-        [Paragraph("Information Completeness", table_cell_style), Paragraph("Text Only", table_cell_style), Paragraph("<b>Multi-Modal Grounded</b>", table_cell_style), Paragraph("Enriched Context", table_cell_style)],
-        [Paragraph("Hallucination Rate", table_cell_style), Paragraph("~40% on external queries", table_cell_style), Paragraph("<b>0.0% (Grounded)</b>", table_cell_style), Paragraph("100% Grounding", table_cell_style)],
-        [Paragraph("Average Query Latency", table_cell_style), Paragraph("~1,200 ms", table_cell_style), Paragraph("~1,850 ms", table_cell_style), Paragraph("Negligible Overhead", table_cell_style)]
-    ]
-    t_eval = Table(eval_matrix, colWidths=[140, 110, 110, 144])
-    t_eval.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), c_primary),
-        ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
-        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('TOPPADDING', (0, 0), (-1, -1), 3),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 3)
-    ]))
-    elements.append(t_eval)
-    elements.append(Spacer(1, 10))
-
-    # -------------------------------------------------------------------------
-    # PART K – TECHNICAL DOCUMENTATION SUMMARY
-    # -------------------------------------------------------------------------
-    elements.append(Paragraph("Part K – Technical Deliverables Summary", h1_style))
-    elements.append(Paragraph(
-        "All required deliverables have been structured and verified in the repository:<br/>"
-        "1. <b>Datasets:</b> <code>data/original_dataset.csv</code> (50 rec), <code>data/api_dataset.csv</code> (35 rec), <code>data/fused_dataset.csv</code> (50 rec, 37 cols).<br/>"
-        "2. <b>Source Code:</b> <code>src/api_collection.py</code>, <code>src/data_cleaning.py</code>, <code>src/data_fusion.py</code>, <code>src/llm_rag.py</code>.<br/>"
-        "3. <b>Notebook:</b> <code>notebooks/fusion_eda.ipynb</code> with executed EDA cells.<br/>"
-        "4. <b>Visualizations:</b> 6 mandatory publication-grade charts saved to <code>screenshots/</code>.<br/>"
-        "5. <b>Application:</b> Streamlit Web UI (<code>app.py</code>) + FastAPI REST Gateway (<code>api.py</code>).",
-        body_style
-    ))
-    elements.append(Spacer(1, 6))
-
-    # Add Application Workflow Screenshots Gallery
-    elements.append(Paragraph("<b>Application Screenshots & End-to-End Workflow:</b>", h2_style))
-    ui_screenshots = [
-        ("02 Notice uploading.png", "Figure 7: Document Upload & PDF Text Ingestion Interface."),
-        ("03 Admission query.png", "Figure 8: Admission Verification & Required Document Q&A."),
-        ("05 Source documents.png", "Figure 9: Retrieved Document Snippets & Vector Similarity Citations."),
-        ("11 Complete Application.png", "Figure 10: Complete Fused Application Dashboard & API Management.")
-    ]
-    for filename, caption in ui_screenshots:
-        img_p = os.path.join("screenshots", filename)
-        if os.path.exists(img_p):
-            elements.append(Image(img_p, width=480, height=210))
-            elements.append(Paragraph(f"<i>{caption}</i>", body_style))
-            elements.append(Spacer(1, 6))
-
-    # Build Document
-    doc.build(elements, canvasmaker=NumberedCanvas)
-
-    print(f"[Success] Submission PDF Report successfully compiled at '{pdf_path}'.")
+def write_markdown(sections):
+    parts = ["# NoticeSenseAI · Technical report"]
+    for number, heading, blocks in sections:
+        parts.append(f"## {number}. {heading}")
+        for kind, *values in blocks:
+            if kind == "p":
+                parts.append(values[0])
+            elif kind == "image":
+                filename, caption = values
+                if (SCREENSHOTS / filename).is_file():
+                    parts.append(f"![{caption}](../SCREENSHOTS/{filename})")
+                else:
+                    parts.append(f"Evidence pending — {caption}")
+            elif kind == "table":
+                df, _ = values
+                rows = ["| " + " | ".join(map(str, df.columns)) + " |",
+                        "| " + " | ".join(["---"] * len(df.columns)) + " |"]
+                rows.extend("| " + " | ".join(str(value).replace("|", r"\|").replace("\n", " ") for value in record) + " |"
+                            for record in df.itertuples(index=False, name=None))
+                parts.append("\n".join(rows))
+            elif kind == "appendix":
+                parts.append("See [the full reviewed response log](llm_evaluation_results.csv).")
+    (REPORT / "project_report.md").write_text("\n\n".join(parts) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
-    build_pdf_report()
+    sections = data_sections()
+    write_markdown(sections)
+    make_pdf("phase_1_report.pdf", "Phase 1 · Parts A–E", sections[:7] + [sections[-1]])
+    make_pdf("phase_2_report.pdf", "Phase 2 · Parts F–K", sections[7:])
+    make_pdf("project_report.pdf", "Final technical report · Parts A–K", sections)

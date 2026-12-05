@@ -46,6 +46,7 @@ def execute_and_populate_notebook():
 
     try:
         execution_count = 1
+        failures = []
         for cell in nb.cells:
             if cell.cell_type == "code":
                 source = cell.source
@@ -82,6 +83,7 @@ def execute_and_populate_notebook():
                     plt.close("all")
 
                 except Exception as err:
+                    failures.append(execution_count)
                     outputs.append(nbf.v4.new_output(
                         output_type="error",
                         ename=type(err).__name__,
@@ -100,6 +102,8 @@ def execute_and_populate_notebook():
     with open(nb_path, "w", encoding="utf-8") as f:
         nbf.write(nb, f)
 
+    if failures:
+        raise RuntimeError(f"Notebook cells failed: {failures}")
     print(f"[Success] Fully executed and saved '{nb_path}' with {execution_count-1} executed code cells and embedded plots.")
 
 

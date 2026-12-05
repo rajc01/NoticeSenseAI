@@ -3,7 +3,7 @@ from utils.prompts import get_prompt
 from utils.llm import get_llm
 
 
-def ask_question(question):
+def ask_question(question, store=None):
     """
     Execute the complete RAG pipeline.
     Returns:
@@ -11,7 +11,7 @@ def ask_question(question):
         source_documents (list)
     """
 
-    retriever = get_retriever()
+    retriever = get_retriever(store)
 
     docs = retriever.invoke(question)
 

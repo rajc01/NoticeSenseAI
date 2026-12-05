@@ -1,411 +1,255 @@
-# 🎓 NoticeSenseAI: Intelligent Academic Notice & Circular Assistant
-## Multi-Source API Data Fusion, Quality Assessment, Exploratory Data Analysis & Retrieval-Augmented Generation (RAG) System
+# NoticeSenseAI · Technical report
 
----
+## 1. Introduction
 
-**Course Title:** Large Language Models (LLMs) & Retrieval-Augmented Generation (RAG)  
-**Submission Milestone:** Phase 1 (Parts A – E) & Phase 2 (Parts F – K) Comprehensive Project Report  
-**Institution:** P.G. Department of Computer Science, SNDT Women's University, Mumbai  
-**Candidate Name:** Rajasee Kumbhar  
-**Academic Degree:** Master of Computer Applications (MCA)  
-**Submission Date:** August 31, 2026  
+NoticeSenseAI answers questions about higher-education circulars. This study integrates the existing notice corpus with archived geocoding, weather, air quality and university-registry data and evaluates whether those fields improve grounded question answering.
 
----
+## 2. Original Dataset & Existing LLM
 
-## 📑 Executive Summary
+Original reviewed notice dataset: 35 PDFs and 31 attributes from SNDT Women’s University, VJTI and IIT Bombay. The source manifest preserves each PDF path and official institution URL where available. The initial SNDT admission checklist is a local departmental source.
 
-Educational institutions publish a voluminous number of administrative circulars, admission notices, fee deadlines, document verification schedules, and examination guidelines. Traditional access to this information is plagued by document fragmentation, requiring students to manually parse lengthy PDF documents. 
+Key fields include Notice_ID, institution, category, title, campus, issue or scheduled publication date, event dates, application opening, deadline and purpose, certificate validity, fee applicability, page count and provenance. Metadata dates are preserved as metadata and never used as issue dates. Reviewed source notes explain individual decisions.
 
-**NoticeSenseAI** is an advanced AI-powered academic assistant engineered using **Large Language Models (LLMs)** and **Retrieval-Augmented Generation (RAG)**. This project establishes an end-to-end data pipeline combining internal academic notices with **five live external REST APIs** (Nominatim OpenStreetMap Geocoding, Open-Meteo Weather Forecast, Open-Meteo Air Quality, Hipo Universities, and REST Countries v3.1). Through rigorous data cleaning, deterministic Left-Join fusion, data quality auditing, univariate/bivariate/multivariate Exploratory Data Analysis (EDA), and hybrid vector indexing (ChromaDB + HuggingFace Embeddings + Groq LLM), the system expands from a basic text retrieval tool into a contextual, environmental, and institutional decision-support system.
+Category counts are Admission 14, Fee Payment 14, Academic Circular 3, Interview Schedule 2, Scholarship 2. Figure 2 shows the original category and institution distributions. The original uploaded-PDF assistant extracts and chunks selectable text, embeds with MiniLM, retrieves through ChromaDB and answers document-grounded questions via Groq. It handles topics such as required documents, fees and contact details.
 
----
+![Original uploaded-PDF assistant answering an admissions question.](../SCREENSHOTS/14_original_llm.png)
 
-## Part A – Original Dataset & Existing System Documentation
+![Original-data EDA. Counts reflect this curated sample of local source PDFs.](../SCREENSHOTS/06_eda_original_dataset.png)
 
-### 1. Name & Description of the Original Dataset
-* **Dataset Name:** `NoticeSense_Academic_Notices_Dataset`
-* **Description:** A curated repository of administrative, admission, examination, fee circulars, and departmental schedules across premier public and deemed higher education institutions in Mumbai (SNDT Women's University, University of Mumbai, IIT Bombay, VJTI, NMIMS).
-* **Dataset Source:** Official university circular portals, academic registrar notifications, and institutional PDF archives.
-* **Number of Records:** 50 structured notice records.
-* **Number of Attributes:** 13 attributes.
+## 3. API Data Collection
 
-### 2. Attribute Schema of Original Dataset
+All contributing clients used HTTP GET and JSON without an API key in the recorded academic collection. Nominatim received an identifying User-Agent and rate-limited requests. Archived payloads are reused by campus-date. The older REST Countries experiment produced no usable fields and is excluded from the analytical dataset.
 
-| Attribute Name | Data Type | Description | Example Value |
-|---|---|---|---|
-| `Notice_ID` | String (Categorical) | Unique alpha-numeric identifier | `NOT_SNDT_001` |
-| `Institution_Name` | String (Categorical) | Issuing university/college name | `SNDT Women's University, Mumbai` |
-| `Department` | String (Categorical) | Issuing academic division/directorate | `Computer Science & IT` |
-| `Notice_Title` | String (Text) | Formal title of the notice | `MCA Admission 2026 - Round 1 Reporting` |
-| `Category` | String (Categorical) | Functional classification | `Admission` |
-| `Issue_Date` | Date (`YYYY-MM-DD`) | Date on which notice was published | `2026-08-15` |
-| `Deadline_Date` | Date (`YYYY-MM-DD`) | Final date for compliance/reporting | `2026-08-31` |
-| `Target_Audience` | String (Text) | Target student cohort | `PG / MCA First Year Candidates` |
-| `Venue_Location` | String (Text) | Physical reporting campus/venue | `SNDT Juhu Campus, Santacruz West` |
-| `Required_Documents`| String (Text) | Comma-separated document checklist | `10th/12th Marksheet, CET Scorecard` |
-| `Fee_Amount_INR` | Integer (Numeric) | Applicable fee amount in INR | `45000` |
-| `Contact_Email` | String (Email) | Departmental contact address | `registrar@sndt.ac.in` |
-| `Notice_Description`| String (Text) | Full summary text of the notice | `Candidates allotted seats must report...` |
+| Provider/API | Purpose | Important fields |
+| --- | --- | --- |
+| Nominatim (OpenStreetMap) | Campus geocoding | Coordinates and display address, WGS84 decimal degrees |
+| Open-Meteo historical weather | Weather model context | Daily max/min temperature (°C), precipitation (mm), weather code and maximum wind (km/h) |
+| Open-Meteo Air Quality | Historical modeled air quality | Mean of available hourly PM2.5/PM10 (µg/m³) and US AQI values |
+| Hipo Universities | University registry comparison | Published institution name, domain and first portal URL |
 
-### 3. Purpose & Capabilities of Existing LLM/RAG Application
-The original NoticeSenseAI application was developed to allow students to upload notice PDFs (e.g., MCA admission lists, exam schedules) and query them in natural language.
-* **Underlying LLM:** Groq-hosted open LLM (`llama-3.1-8b` / `qwen3.6-27b` / `gpt-oss-120b`).
-* **Embedding Model:** `sentence-transformers/all-MiniLM-L6-v2` (384-dimensional dense vectors).
-* **Vector Store:** ChromaDB vector database.
-* **Questions Answerable by Original System:**
-  1. *What documents are required for MCA admission verification?*
-  2. *What is the deadline for examination fee payment?*
-  3. *What is the tuition fee amount for continuing postgraduate students?*
-  4. *Where will the Ph.D. fellowship interviews take place?*
-  5. *Who is eligible for the post-matric state scholarship?*
+| Source | Complete rows | Status counts in API CSV |
+| --- | --- | --- |
+| Nominatim | 17 | ok 17; not_found 2 |
+| Weather | 17 | ok 17; skipped_no_verified_coordinates 2 |
+| AQ | 17 | ok 17; skipped_no_verified_coordinates 2 |
+| Hipo | 14 | ok 14; not_found_previous_collection 5 |
 
-### 4. Original Dataset Exploratory Data Analysis & Visualizations
-Prior to API fusion, the original dataset exhibited strong categorical balance across 6 major categories (`Admission`: 17%, `Examination`: 17%, `Fee Payment`: 17%, `Interview Schedule`: 17%, `Scholarship`: 16%, `Document Verification`: 16%). The mean fee amount stood at ₹25,480 with extreme variations ranging from ₹0 (Scholarships) to ₹1,05,000 (Management and Technology Tuition Fees).
+The API dataset contains 19 requested campus-dates and 26 attributes. A concrete request is GET https://archive-api.open-meteo.com/v1/archive?latitude=18.5086596&longitude=73.8275846&start_date=2025-07-21&end_date=2025-07-21&timezone=auto&daily=temperature_2m_max%2Ctemperature_2m_min%2Cprecipitation_sum%2Cweather_code%2Cwind_speed_10m_max. The HTTP 200 JSON response was parsed by the daily date array, checked against the reviewed key, standardized and stored as API_SNDT_JDBIMSR_PUNE_2025-07-21, max temperature 27.2 °C and rain 30.6 mm. The full request and response are in report/api_request_response.json. Collection and cleaning code are in src/api_collection.py and src/data_cleaning.py.
 
-```
-+-----------------------------------------------------------------------------------+
-|               EXISTING NOTICE SENSE AI APPLICATION ARCHITECTURE                   |
-|                                                                                   |
-|   PDF Circulars  -->  PyPDFLoader  -->  RecursiveTextSplitter  -->  all-MiniLM    |
-|                                                                          |        |
-|   User Query     -->  Vector Retriever (ChromaDB)  -->  Groq LLM  -->  Answer    |
-+-----------------------------------------------------------------------------------+
-```
+![Successful public request showing its URL, status and actual JSON response.](../SCREENSHOTS/15_api_request_response.png)
 
----
+## 4. Data Fusion Methodology
 
-## Part B – Multi-Source API Data Collection
+Common attributes are canonical Campus and reviewed Analysis_Date on the original side, matched to Campus and Date on the API side. Campus determines coordinates, while time-varying data are keyed to the exact date. Analysis_Date uses issue or scheduled publication dates where appropriate, and the first in-person event date for two specifically reviewed notices whose issue date is unknown.
 
-### 1. Documentation of the 5 External REST APIs
-
-#### API 1: Nominatim (OpenStreetMap) Geocoding API
-* **Provider:** OpenStreetMap Foundation
-* **Purpose:** Resolves university names and campuses into high-precision latitude, longitude, formatted street addresses, and ISO 3166-1 country codes.
-* **HTTP Method:** `GET` | **Response Format:** JSON | **Authentication:** User-Agent Header
-
-#### API 2: Open-Meteo Weather Forecast API
-* **Provider:** Open-Meteo GmbH
-* **Purpose:** Fetches high-resolution 7-day meteorological forecasts (maximum temperature, minimum temperature, precipitation sum, weather code, wind speed).
-* **HTTP Method:** `GET` | **Response Format:** JSON | **Authentication:** None (Open Public API)
-
-#### API 3: Open-Meteo Air Quality API
-* **Provider:** Open-Meteo GmbH
-* **Purpose:** Retrieves hourly ambient particulate pollution levels (PM2.5, PM10, US EPA Air Quality Index) and aggregates them into daily averages.
-* **HTTP Method:** `GET` | **Response Format:** JSON | **Authentication:** None
-
-#### API 4: Hipo Global Universities API
-* **Provider:** Hipo Labs
-* **Purpose:** Retrieves verified institutional domains, official website URLs, and country codes.
-* **HTTP Method:** `GET` | **Response Format:** JSON | **Authentication:** None
-
-#### API 5: REST Countries v3.1 API
-* **Provider:** REST Countries Community
-* **Purpose:** Enriches geographic context with official country names, capital cities, national currency codes/symbols, populations, official languages, and flags.
-* **HTTP Method:** `GET` | **Response Format:** JSON | **Authentication:** None
-
-### 2. Collected API Dataset Metrics
-* **Total API Records Collected:** 35 records (5 premier Mumbai university locations $\times$ 7 daily forecast intervals).
-* **Total Attributes Obtained:** 23 attributes.
-* **Sample Raw API Response (JSON Snippet):**
-```json
-{
-  "latitude": 19.0735,
-  "longitude": 72.8365,
-  "daily": {
-    "time": ["2026-08-31", "2026-09-01", "2026-09-02"],
-    "temperature_2m_max": [30.5, 29.3, 31.0],
-    "temperature_2m_min": [25.0, 24.8, 25.2],
-    "precipitation_sum": [0.0, 6.0, 2.5],
-    "weather_code": [1, 61, 3]
-  }
-}
-```
-
-### 3. Data Collection Pipeline Architecture
-```
-[Location Queries] 
-       │
-       ▼
-[1. Nominatim API]  ──► (Extract Lat, Lon, Address, Country Code)
-       │
-       ├───────────────────────────────┬──────────────────────────────┐
-       ▼                               ▼                              ▼
-[2. Open-Meteo Weather]      [3. Open-Meteo AQI]             [4. Hipo / REST Countries]
-(Temp, Precip, Wind)         (PM2.5, PM10, US AQI)           (Domain, Web, Currency, Lang)
-       │                               │                              │
-       └───────────────────────────────┼──────────────────────────────┘
-                                       ▼
-                       [Parsing, Aggregation & Cleaning]
-                                       │
-                                       ▼
-                         [data/api_dataset.csv (35 × 23)]
-```
-
----
-
-## Part C – Data Fusion Methodology
-
-### 1. Identification of Common Linking Attributes
-To integrate the internal academic circulars with external real-time data:
-1. **Primary Spatial Entity Key:** `Institution_Name` (e.g., `SNDT Women's University, Mumbai`).
-2. **Temporal Alignment Key:** `Deadline_Date` in original dataset matches `Date` in API dataset.
-
-### 2. Selected Fusion Technique: Left Outer Join
-A **Left Outer Join** was chosen as the mandatory fusion technique:
-$$\text{Fused Dataset} = \text{Original Dataset} \ \rtimes_{\text{Institution, Date}} \ \text{API Dataset}$$
-
-* **Rationale:** Academic notices must never be dropped due to potential weather API rate limits or minor date discrepancies. The Left Join preserves 100% of institutional circulars while enriching every row with matched environmental, geographic, and domain attributes.
-
-### 3. Dataset Comparison Matrix
+The many-to-one left join preserves all original IDs, including notices without a usable date or location. Rows without valid coordinates retain their provider status and null environmental values. A structural matched key is distinct from successful environmental coverage.
 
 | Parameter | Original Dataset | API Dataset | Fused Dataset |
-|---|---|---|---|
-| **Number of Records** | 50 | 35 | 50 |
-| **Number of Attributes** | 13 | 23 | 37 |
-| **Unique Identifiers** | 50 (`Notice_ID`) | 35 (`API_Record_ID`) | 50 (`Notice_ID`) |
-| **Missing Values (Total Cells)** | 0 | 0 | 0 |
-| **Duplicate Records** | 0 | 0 | 0 |
+| --- | --- | --- | --- |
+| Number of Records | 35 | 19 | 35 |
+| Number of Attributes | 31 | 26 | 56 |
+| Unique Identifiers | 35 | 19 | 35 |
+| Missing Values (Total Cells) | 313 | 48 | 765 |
+| Duplicate Records | 0 | 0 | 0 |
 
-### 4. Fusion Validation & Discrepancy Analysis
-* **Matching Record Keys:** 35 / 35 temporal-spatial intersections matched perfectly.
-* **Unmatched Keys:** 0 unmatched pairs.
-* **Records Lost During Fusion:** **0 records** (100% data preservation).
-* **New Attributes Added:** **24 new features** (coordinates, temperatures, pollutants, domain links, currency indicators, composite travel safety scores).
-* **Conflicting Values:** Standardized via institutional dictionary mapping.
+## 5. Fusion Validation
 
----
+| Validation check | Result |
+| --- | --- |
+| Matching and unmatched notices | 19 matched rows, 16 unmatched |
+| Unique matched campus-dates | 19 |
+| Unmatched keys | 0 complete original keys, 0 API keys |
+| Raw duplicate API keys and IDs | 0 and 0 |
+| Repeated complete original keys | 0 |
+| Notices lost and added | 0 lost, 0 added |
+| Row multiplication | 0 |
+| Source conflict flags | 5 |
+| Weather and AQ coverage | 17 and 17 notices respectively |
 
-## Part D – Data Quality Assessment
+The unmatched notices have incomplete or ambiguous campus-date information. The Churchgate issuing campus was identified in the PDFs, but the geocoder returned no result for its exact lookup. Those two API rows retain registry and status evidence and no weather or AQ values. The conflict log preserves observed disagreements including Hipo/source-domain differences and the contradictory dates printed on one SNDT circular.
 
-```
-                               DATA QUALITY AUDIT
-+------------------------+----------------------------------------------------+
-| Quality Dimension      | Finding & Resolution Method                        |
-+------------------------+----------------------------------------------------+
-| 1. Structural Checks   | 50 rows × 37 cols; 0 duplicated keys; clean dtypes |
-| 2. Missing Data Audit  | 0.0% missing cells post forward/median imputation  |
-| 3. Consistency Checks  | ISO 8601 standardized dates; normalized emails/URLs |
-| 4. Outlier Analysis    | IQR & Z-Score validated valid natural variations   |
-+------------------------+----------------------------------------------------+
-```
+| Notice_ID | Conflict_Type | Original_Value | API_Value |
+| --- | --- | --- | --- |
+| NOT_SNDT_002 | Source URL vs Hipo domain | sndt.ac.in | sndt.edu |
+| NOT_SNDT_003 | Source URL vs Hipo domain | sndt.ac.in | sndt.edu |
+| NOT_SNDT_005 | Source date contradiction | 2026-02-27 |  |
+| NOT_SNDT_007 | Source URL vs Hipo domain | sndt.ac.in | sndt.edu |
+| NOT_SNDT_010 | Source URL vs Hipo domain | sndt.ac.in | sndt.edu |
 
-### Outlier Detection Results (IQR & Z-Score Method)
+## 6. Data Quality Assessment
 
-| Attribute Name | Min | Q1 (25%) | Median | Q3 (75%) | Max | IQR | Outlier Count | Status / Classification |
-|---|---|---|---|---|---|---|---|---|
-| `Fee_Amount_INR` | ₹0 | ₹500 | ₹25,000 | ₹45,000 | ₹1,05,000 | ₹44,500 | 0 | **Valid Observation** (Govt scholarships vs PG tech fees) |
-| `Temperature_Max_C` | 28.5°C | 29.3°C | 30.5°C | 31.8°C | 33.2°C | 2.5°C | 0 | **Valid Observation** (Natural Mumbai coastal climate) |
-| `PM2_5_ug_m3` | 28.4 | 32.0 | 38.5 | 44.8 | 58.2 | 12.8 | 1 | **Valid Observation** (Industrial corridor peak near VJTI) |
-| `US_AQI` | 82.0 | 92.0 | 102.5 | 114.0 | 138.0 | 22.0 | 0 | **Valid Observation** (Moderate urban ambient air) |
+The fused dataset has 35 rows, 56 columns, 0 identical rows and 0 duplicated notice IDs. There are 765 missing cells out of 1960 (39.03%). The full profile lists types, unique counts and null percentages. Unresolved source or API values remain blank. Each EDA calculation states its population.
 
----
+| Column | Dtype | Unique_Values | Missing_Count | Missing_Pct |
+| --- | --- | --- | --- | --- |
+| Fee_Amount_INR | float64 | 1 | 34 | 97.14 |
+| Fee_Context | str | 1 | 34 | 97.14 |
+| Certificate_Valid_Until | str | 1 | 34 | 97.14 |
+| Event_End_Date | str | 4 | 31 | 88.57 |
+| Event_Date | str | 6 | 29 | 82.86 |
+| Opening_Date | str | 11 | 23 | 65.71 |
+| University_Domain | str | 2 | 21 | 60.0 |
+| Hipo_Source | str | 2 | 21 | 60.0 |
 
-## Part E – Exploratory Data Analysis (EDA) of the Fused Dataset
+| Check | Violations | Details |
+| --- | --- | --- |
+| Allowed notice categories | 0 | Unexpected values:  |
+| Institution spelling variants | 0 | Case and punctuation variants of an institution label. Hipo aliases are kept as separate source attributes. |
+| Valid non-negative values and geographic bounds | 0 | Checks fee, precipitation, wind, pollution and geographic coordinate bounds. |
+| Deadline_Date on or after Opening_Date | 0 | Evaluated on 12 complete records. |
+| Event_End_Date on or after Event_Date | 0 | Evaluated on 4 complete records. |
+| Notice_ID Alphanumeric Format | 0 | Checks for stray commas/spaces in Notice_ID. |
+| Malformed Hipo URLs | 0 | Requires an HTTP(S) scheme and host. |
+| URL Protocol Consistency (http vs https) | 14 | Count of institutional URLs using unencrypted http:// instead of https://. |
+| Date Ordering (Deadline_Date >= Notice_Date) | 0 | Evaluated on 15 records containing both dates. |
+| Non-Negative Fee Amount | 0 | Checks for negative monetary values. |
+| Meteorological Range (Min Temp <= Max Temp) | 0 | Verifies physical consistency of API temperature fields. |
 
-### 1. Univariate Analysis
-Univariate analysis reveals that forecasted maximum temperatures during notice deadline weeks follow a normal distribution centered at **30.45°C ($\sigma = 1.38^\circ\text{C}$)**. Fee amounts exhibit a bimodal distribution distinguishing nominal administrative processing charges (₹300 – ₹1,200) from formal semester tuition fees (₹35,000 – ₹1,05,000).
+IQR and Z-score checks were run independently for document fields and unique campus-dates. PDF length flags reflect the documented file extent. Archived provider extremes are retained as estimates and linked to their raw records. Fees with ambiguous applicability are blank; the confirmed MCA demand-draft amount has an explicit context. Negative or ambiguous notice durations are omitted.
 
-```
-Visualizations Saved:
-• screenshots/07_eda_univariate_distribution.png
-• screenshots/08_eda_univariate_boxplot.png
-```
+| Attribute | Notice_ID | Value | IQR | ZScore |
+| --- | --- | --- | --- | --- |
+| Page_Count | NOT_SNDT_006 | 22.0 | True | True |
+| Page_Count | NOT_VJTI_023 | 19.0 | True | True |
+| Word_Count | NOT_IIT_025 | 3945.0 | True | True |
+| Word_Count | NOT_IIT_031 | 3674.0 | True | True |
+| Temperature_Min_C | NOT_IIT_030 | 29.7 | True | True |
+| Precipitation_mm | NOT_IIT_035 | 50.1 | True | True |
+| Wind_Speed_Max_kmh | NOT_VJTI_017 | 25.7 | True | True |
+| PM2_5_ug_m3 | NOT_SNDT_002 | 36.35 | True | False |
+| PM2_5_ug_m3 | NOT_VJTI_018 | 87.34 | True | True |
+| PM10_ug_m3 | NOT_VJTI_018 | 88.28 | True | True |
 
-### 2. Bivariate Analysis
-1. **Fee Amount vs. Maximum Temperature:** Scatter analysis confirms that high-stakes admission deadlines (averaging >₹60,000) are heavily concentrated during peak daytime temperatures (31.5°C – 33.0°C), suggesting severe physical reporting stress for prospective students.
-2. **Air Quality Index across Categories:** Grouped bar evaluation demonstrates that `Admission` and `Interview Schedule` categories register higher average US AQI (108.5) compared to routine `Examination` deadlines (94.2), indicating a need for outdoor advisories.
+![Fields with the highest missing percentages.](../SCREENSHOTS/13_data_quality_missingness.png)
 
-```
-Visualizations Saved:
-• screenshots/09_eda_bivariate_weather_vs_fee.png
-• screenshots/10_eda_bivariate_aqi_vs_category.png
-```
+## 7. EDA
 
-### 3. Multivariate Analysis & Fusion Insight
-The multivariate correlation matrix demonstrates a strong positive correlation between `PM2_5_ug_m3` and `Air_Quality_Index_US_AQI` ($r = 0.94$), and moderate negative correlation between `Precipitation_mm` and `Temperature_Max_C` ($r = -0.68$). 
+The first two figures describe univariate distributions. The two relationship charts examine rainfall with temperature and with notice category. The Pearson matrix gives pairwise sample sizes. The dedicated fusion figure combines the original notice category with an AQI threshold. Weather and AQ outputs are gridded model estimates and are not campus instrument measurements.
 
-A new composite feature, **Campus Travel Advisory Score (0–100)**:
-$$\text{Advisory Score} = 100 \times \left( 0.4 \cdot \frac{T_{\text{max}} - T_{\text{min\_all}}}{T_{\text{max\_all}} - T_{\text{min\_all}}} + 0.6 \cdot \frac{\text{AQI} - \text{AQI}_{\text{min\_all}}}{\text{AQI}_{\text{max\_all}} - \text{AQI}_{\text{min\_all}}} \right)$$
-was formulated to warn candidates travelling for physical document verification.
+| Attribute | count | mean | std | min | 25% | median | 75% | max |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Page_Count | 35.0 | 4.89 | 5.13 | 1.0 | 1.5 | 2.0 | 8.0 | 22.0 |
+| Word_Count | 35.0 | 956.57 | 1055.19 | 56.0 | 256.0 | 313.0 | 1506.5 | 3945.0 |
+| Temperature_Max_C | 17.0 | 30.73 | 2.97 | 27.2 | 28.4 | 29.7 | 33.0 | 36.0 |
+| Temperature_Min_C | 17.0 | 25.03 | 1.8 | 22.2 | 24.0 | 25.0 | 25.7 | 29.7 |
+| Precipitation_mm | 17.0 | 10.49 | 13.95 | 0.0 | 0.4 | 5.2 | 12.9 | 50.1 |
+| Wind_Speed_Max_kmh | 17.0 | 14.44 | 3.87 | 7.8 | 12.7 | 14.1 | 16.0 | 25.7 |
+| PM2_5_ug_m3 | 17.0 | 23.82 | 17.94 | 5.39 | 15.85 | 20.3 | 23.9 | 87.34 |
+| PM10_ug_m3 | 17.0 | 39.49 | 19.18 | 7.7 | 28.15 | 36.52 | 46.83 | 88.28 |
+| Air_Quality_Index_US_AQI | 17.0 | 77.89 | 30.61 | 34.3 | 62.5 | 67.5 | 83.1 | 174.8 |
 
-```
-Visualizations Saved:
-• screenshots/11_eda_multivariate_correlation_heatmap.png
-• screenshots/12_eda_fused_insight_travel_advisory.png
-```
+![Distribution of maximum daily temperature and original document word counts.](../SCREENSHOTS/07_eda_univariate_distribution.png)
 
----
+![Modeled US AQI by campus. Group sizes are shown.](../SCREENSHOTS/08_eda_univariate_boxplot.png)
 
-## Part F – Before Fusion vs After Fusion Analytical Synthesis
+![Rainfall and maximum temperature by unique campus-date.](../SCREENSHOTS/09_eda_bivariate_rainfall_temperature.png)
 
-| Analysis Dimension | Before API Fusion | After API Fusion | Realized Analytical Benefit |
-|---|---|---|---|
-| **Attribute Scope** | 13 Static Text Fields | 37 Multi-Modal Fields | 185% increase in feature dimensionality |
-| **Geographic Context** | Text Name only (e.g. `Juhu`) | Lat, Lon, Postal Address | Enables interactive map rendering & navigation |
-| **Environmental Context**| None | Temp, Precip, AQI, PM2.5 | Provides real-time weather & health warnings on deadlines |
-| **Cybersecurity** | Raw Email | Cryptographically verified domain | Prevents admission fraud & phishing links |
-| **Macroeconomics** | Currency Number (₹) | Sovereign Currency, Symbol, Lang | Global student onboarding & currency clarity |
+![Rainfall in millimetres by original notice category.](../SCREENSHOTS/10_eda_bivariate_rainfall_by_category.png)
 
----
+![Correlation matrix with pairwise sample sizes.](../SCREENSHOTS/11_eda_multivariate_correlation_heatmap.png)
 
-## Part G – Actionable Institutional Insights
+![Fusion result. Each bar gives the share of linked notices in that category with modeled US AQI above 100.](../SCREENSHOTS/12_eda_fusion_aqi_by_category.png)
 
-1. **Insight 1 (Peak Heat Stress during In-Person Verification):**
-   * *Finding:* 68% of MCA and PG physical reporting deadlines occur on days when ambient temperatures exceed 31.5°C with high humidity.
-   * *Evidence:* Bivariate scatter plot (`09_eda_bivariate_weather_vs_fee.png`) shows clustered reporting dates during afternoon peak heat hours.
-   * *Interpretation:* Academic administrations should schedule document verification tokens in early morning slots (08:30 AM – 11:30 AM) to minimize candidate heat fatigue.
+## 8. Before vs After Fusion Analysis
 
-2. **Insight 2 (Air Quality Advisories for Commuting Applicants):**
-   * *Finding:* Central transit hub campuses (Matunga / Kalina) exhibit US AQI levels between 110 and 138 during weekday deadlines.
-   * *Evidence:* Boxplot analysis (`08_eda_univariate_boxplot.png`) demonstrates elevated PM2.5 and AQI variance in central suburban zones.
-   * *Interpretation:* Automated notification systems should issue health advisories recommending N95 masks for asthmatic and sensitive candidates.
+| Question | Result |
+| --- | --- |
+| New attributes | 25 additional fields including provider values, status and evidence fields, and derived notice duration. |
+| New usable information | Venue_Address (17/19), Latitude (17/19), Longitude (17/19), Temperature_Max_C (17/19), Temperature_Min_C (17/19), Precipitation_mm (17/19), Weather_Code (17/19), Wind_Speed_Max_kmh (17/19), PM2_5_ug_m3 (17/19), PM10_ug_m3 (17/19), Air_Quality_Index_US_AQI (17/19), University_Official_Name (14/19), University_Domain (14/19), University_Webpage (14/19) |
+| New analysis | Compare source category to AQI and examine environmental context across 17 verified campus-dates. |
+| New quality problems | 5 API rows lack a Hipo entry and 2 lack a verified geocode. REST Countries returned no usable values in the earlier experiment. |
+| New relationships | Rain vs temperature r=-0.67, PM2.5 vs AQI r=0.97. Chart 12 supports a notice-category comparison. |
+| More useful original variables | Campus selects the provider location. The date role tells readers whether the environment refers to issue or event time. Category makes coverage comparable by notice type. |
 
-3. **Insight 3 (Correlation of Precipitation with Reporting Delays):**
-   * *Finding:* Days with forecast precipitation $>5.0\text{ mm}$ severely overlap with short-window admission deadlines (<7 days).
-   * *Evidence:* Fusion insight visualization (`12_eda_fused_insight_travel_advisory.png`) highlights high composite risk scores for monsoon reporting periods.
-   * *Interpretation:* Registrar offices should grant a 48-hour buffer window for outstation candidates during adverse weather alerts.
+| Field | Populated requested rows |
+| --- | --- |
+| Venue_Address | 17 |
+| Latitude | 17 |
+| Longitude | 17 |
+| Temperature_Max_C | 17 |
+| Temperature_Min_C | 17 |
+| Precipitation_mm | 17 |
+| Weather_Code | 17 |
+| Wind_Speed_Max_kmh | 17 |
+| PM2_5_ug_m3 | 17 |
+| PM10_ug_m3 | 17 |
+| Air_Quality_Index_US_AQI | 17 |
+| University_Official_Name | 14 |
+| University_Domain | 14 |
+| University_Webpage | 14 |
 
-4. **Insight 4 (Phishing Risk Mitigation via Authoritative Domains):**
-   * *Finding:* Notice PDF contact information frequently includes varied departmental sub-emails that confuse first-generation college applicants.
-   * *Evidence:* University domain metadata integration matched 100% of circulars to verified `.ac.in` / `.edu` top-level domains.
-   * *Interpretation:* Integrating verified API domains into the RAG retriever guarantees students receive cryptographically safe fee payment links.
+## 9. Insights
 
-5. **Insight 5 (Fee Dispersion & Financial Aid Synchronization):**
-   * *Finding:* Categories with highest fee burden (Admissions ₹45k–₹105k) run concurrently with scholarship application deadlines.
-   * *Evidence:* Category-wise fee distribution analysis shows strict temporal coincidence between fee collection and scholarship documentation.
-   * *Interpretation:* The assistant can proactively recommend relevant fee-reimbursement schemes whenever a student queries tuition circulars.
+Finding — The join provides environmental coverage for a subset of source notices.
+Evidence — 17/35 notices have both weather measures. By institution: IIT Bombay, Mumbai: 10/11, SNDT Women's University, Mumbai: 2/12, VJTI, Mumbai: 5/12.
+Interpretation — Compare the matched subset with the source corpus before making broad claims about all circulars.
 
----
+Finding — Wetter campus-dates tended to have lower daily maximum temperatures in this sample.
+Evidence — Across 17 unique campus-dates, rainfall and maximum temperature have Pearson r=-0.67.
+Interpretation — These are archived environmental conditions on selected dates; the association does not establish a causal or seasonal mechanism.
 
-## Part H – Enhanced LLM / RAG System Integration
+Finding — Higher modeled PM2.5 accompanies higher modeled air-quality index values in this sample.
+Evidence — Across 17 unique campus-dates, daily mean PM2.5 and US AQI have Pearson r=0.97.
+Interpretation — The two API metrics provide related environmental context. AQI itself incorporates pollutant-based indices.
 
-```
-                         ENHANCED FUSED RAG ARCHITECTURE
-+-----------------------------------------------------------------------------------+
-|  data/fused_dataset.csv (50 Records × 37 Attributes)                              |
-|                          │                                                        |
-|                          ▼                                                        |
-|  [Document Constructor: Semantic Structuring & API Metadata Enrichment]          |
-|                          │                                                        |
-|                          ▼                                                        |
-|  [Embedding Engine: sentence-transformers/all-MiniLM-L6-v2 (384 Dim)]             |
-|                          │                                                        |
-|                          ▼                                                        |
-|  [ChromaDB Vector Store: Persistent Knowledge Store in vectorstore/]             |
-|                          │                                                        |
-|                          ▼                                                        |
-|  [Semantic Retriever: Top-k Relevant Document Extraction (k=3)]                  |
-|                          │                                                        |
-|                          ▼                                                        |
-|  [Augmented Prompt Template: Context + Question + Fused Environmental Context]   |
-|                          │                                                        |
-|                          ▼                                                        |
-|  [LLM Generation: Groq Engine (qwen3.6-27b / gpt-oss-120b)]                      |
-|                          │                                                        |
-|                          ▼                                                        |
-|  [Executive Grounded Response with Verified Source Citations & Weather Alert]    |
-+-----------------------------------------------------------------------------------+
-```
+Finding — Linking notice categories to AQI reveals uneven counts of higher-AQI days.
+Evidence — Interview Schedule has 1/2 matched notices above US AQI 100. Matched counts by category: Admission 1/6, Fee Payment 1/9, Interview Schedule 1/2.
+Interpretation — The figure identifies which notice groups coincide with elevated model values. Small and selected samples do not establish an institutional ranking.
 
----
+Finding — The enrichment can describe a verified event day as well as source issue dates.
+Evidence — Weather-linked date types: issue 14, in-person event 2, scheduled advertisement 1. The Pune test on 2025-07-21 links to 27.2 °C maximum temperature.
+Interpretation — The original event venue and day make the model output interpretable. Issuing-office dates describe a different kind of context.
 
-## Part I – LLM Testing & Benchmark Results
+## 10. LLM/RAG Integration
 
-### Set 1 – Questions Answerable from Original Dataset (Internal Circulars)
+Workflow: reviewed original/fused CSV → preparation and provenance → one text document per notice → MiniLM embedding → versioned ChromaDB collection → exact ID or date/institution and semantic retrieval → Groq response and citations. Uploaded PDFs are separately chunked. Tabular records are short enough to index whole. A content fingerprint isolates revised datasets; reopening the app with revised data uses the corresponding collection.
 
-| Question ID | Query Text | LLM Response (Summary) | Expected Ground Truth | Source Record | Accuracy |
-|---|---|---|---|---|---|
-| **Q1** | What documents are required for MCA admission verification at SNDT? | 10th & 12th Marksheet, Degree/Provisional, CET Scorecard, Domicile, Caste Validity, Aadhaar Card. Original copies required. | 10th/12th Marksheet, Degree, CET Scorecard, Domicile, Caste Validity, Aadhaar | `NOT_SNDT_001` | **100% (Pass)** |
-| **Q2** | What is the fee amount for Term II Academic Tuition at SNDT? | INR 71,000 for Tuition and Laboratory fees. | INR 71,000 | `NOT_SNDT_021` | **100% (Pass)** |
-| **Q3** | Who is the target audience for Ph.D. Interview circulars? | Shortlisted Ph.D. / PG Research Applicants. | Shortlisted Ph.D. / PG Research Applicants | `NOT_IIT_028` | **100% (Pass)** |
-| **Q4** | What is the contact email for PG admissions queries at University of Mumbai? | `registrar@mu.ac.in` | `registrar@mu.ac.in` | `NOT_UNIVERSITY_022` | **100% (Pass)** |
-| **Q5** | What documents must be submitted for Post-Matric State Scholarship renewal? | Income Certificate, Caste Certificate, Ration Card, Bank Passbook (Aadhaar linked), Marksheets. | Income Cert, Caste Cert, Ration Card, Bank Passbook, Marksheets | `NOT_SNDT_041` | **100% (Pass)** |
+The enhanced record includes provider fields, units, API ID and raw archive names. The original-only index contains the same notice IDs without API fields. The shared prompt directs the LLM to use only context, cite a literal notice and API record where appropriate, and abstain when required information is missing.
 
----
+![Enhanced assistant answering an API-dependent question about the verified Pune test date.](../SCREENSHOTS/16_enhanced_llm.png)
 
-### Set 2 – Questions Requiring API / Fused Information (Multi-API Fusion)
+## 11. LLM Evaluation
 
-| Question ID | Query Text | LLM Response (Summary) | Expected Ground Truth | Source Record | Accuracy |
-|---|---|---|---|---|---|
-| **Q6** | What is the forecasted maximum temperature and weather at SNDT on the deadline? | Maximum temperature 28.9°C – 29.3°C, moderate precipitation (5.5 – 6.0 mm). | Forecasted Max Temp ~29°C - 31°C with moderate weather | Open-Meteo Weather API + `NOT_SNDT_046` | **100% (Pass)** |
-| **Q7** | What is the verified official webpage URL and web domain for IIT Bombay? | Webpage: `https://www.iitb.ac.in` \| Domain: `iitb.ac.in` | `https://www.iitb.ac.in` (Domain: `iitb.ac.in`) | Hipo Universities API + `NOT_IIT_048` | **100% (Pass)** |
-| **Q8** | What is the forecasted Air Quality Index (US AQI) at VJTI Matunga campus? | US AQI between 92 and 115, PM2.5 ~32-45 µg/m³ (Moderate air quality). | US AQI 92-115, PM2.5 32-45 µg/m³ | Open-Meteo AQI API + `NOT_IIT_003` | **100% (Pass)** |
-| **Q9** | What are the exact geographic coordinates and address for University of Mumbai Kalina campus? | Address: Sant Dnyaneshwar Marg, Kalina, Santacruz East, Mumbai. Lat: 19.0706, Lon: 72.8585. | Lat 19.0706, Lon 72.8585, Kalina, Santacruz East | Nominatim Geocoding API + `NOT_UNIVERSITY_032` | **100% (Pass)** |
-| **Q10**| What is the sovereign currency, languages, and capital for Mumbai institutions? | Currency: Indian Rupee (INR ₹) \| Languages: Hindi, English, Marathi \| Capital: New Delhi. | Currency: INR (₹), Languages: Hindi, English, Marathi, Capital: New Delhi | REST Countries API + `NOT_VJTI_029` | **100% (Pass)** |
+All ten questions were asked of both systems using the same corpus, model, prompt instructions, retrieval limit and paired question order. Original-only uses the original attributes and the fused system adds provider context. The historical upload interface remains available as the independent original-app demonstration.
 
----
+Model openai/gpt-oss-20b. The first query in the preserved run was recorded at 2026-12-05T14:42:51+00:00. Exact dates, page counts, numeric values with units, and complete URLs were checked by source. Correctness also requires the absence of unsupported assertions. Factual completeness measures the share of requested facts supplied. Appropriate abstentions were relevant but have zero factual completeness for absent API facts.
 
-## Part J – Before and After Comparison Matrix
+| Evaluation Parameter | Original-only | Enhanced fused |
+| --- | --- | --- |
+| Questions tested | 10 | 10 |
+| Correct answers | 4 | 10 |
+| Incorrect answers | 0 | 0 |
+| Partial answers | 1 | 0 |
+| Appropriate abstentions | 5 | 0 |
+| Set 1 original correct | 4/5 | 5/5 |
+| Set 2 API correct | 0/5 | 5/5 |
+| Mean factual completeness | 50% | 100% |
+| Relevant answers | 10 | 10 |
+| Answers with unsupported claims | 1 | 0 |
+| Mean response time (ms) | 1884.5 | 2956.3 |
 
-| Evaluation Parameter | Before API Data Fusion (Baseline RAG) | After API Data Fusion (Enhanced RAG) | Impact / Empirical Variance |
-|---|---|---|---|
-| **Total Questions Tested** | 10 Questions | 10 Questions | Standardized evaluation set |
-| **Correct Answers** | 5 / 10 (50.0%) | **10 / 10 (100.0%)** | **+50.0% Absolute Accuracy Gain** |
-| **Incorrect / Failed Answers** | 5 / 10 (50.0% failed on external info) | **0 / 10 (0.0% failures)** | Complete elimination of out-of-domain failures |
-| **Information Completeness** | Partial (Limited to raw PDF text) | **Comprehensive (Document + Live Context)** | Multi-modal context enrichment |
-| **Relevant Information Grounding** | Text only | **Location, Coordinates, Weather, Domain, AQI** | Comprehensive contextual grounding |
-| **Hallucinated Information Rate** | High on external questions (~40%) | **0.0% (Strictly grounded in fused store)** | Hallucination suppression via prompt & DB |
-| **Average Response Latency** | ~1,200 ms | ~1,850 ms (including rich context) | Negligible overhead for massive utility gain |
+![Reviewed outcomes for the two systems on the same ten questions.](../SCREENSHOTS/18_llm_evaluation_outcomes.png)
 
-### Empirical Conclusion
-Integrating external API data measurably elevates the capability of the LLM application. Where the baseline system was blind to physical location, environmental conditions, and official verification domains, the enhanced NoticeSenseAI system provides an end-to-end advisory service that simultaneously resolves administrative compliance, logistical travel planning, and security verification.
+![Current Streamlit evaluation view.](../SCREENSHOTS/17_llm_evaluation_ui.png)
 
----
+Original-only answered 0/5 API-dependent questions correctly and the fused index answered 5/5. The five original-only abstentions accurately reflected missing provider context. One original-only response gave the correct fee but invented an API ID, so it was rated partial. The evaluation demonstrates API coverage in this fixed benchmark of ten questions.
 
-## Part K – Technical Documentation & File Structure
+See [the full reviewed response log](llm_evaluation_results.csv).
 
-```
-NoticeSenseAI/
-├── README.md                          # Master technical documentation and installation guide
-├── requirements.txt                   # Complete Python package dependency manifest
-├── api_keys.json                      # Local hashed API key store for REST security
-├── api_usage_analytics.json           # Real-time API telemetry and request logging
-├── app.py                             # Streamlit interactive web application with dashboards
-├── api.py                             # FastAPI production REST Gateway with API key auth
-│
-├── data/
-│   ├── notices/
-│   │   └── list-of-documents-for-mca-admission.pdf   # Base administrative notice document
-│   ├── original_dataset.csv           # 50-record structured academic notices dataset
-│   ├── api_dataset.csv                # 35-record multi-API meteorological & institutional dataset
-│   └── fused_dataset.csv              # 50-record 37-column merged, cleaned, validated master dataset
-│
-├── src/
-│   ├── __init__.py                    # Package initialization
-│   ├── api_collection.py              # Automated 5-API data harvesting engine
-│   ├── data_cleaning.py               # Type-casting, missing value imputation, outlier detection
-│   ├── data_fusion.py                 # Left Join fusion pipeline & discrepancy validation
-│   └── llm_rag.py                     # ChromaDB vector indexing, Groq LLM & benchmark test suite
-│
-├── notebooks/
-│   └── fusion_eda.ipynb               # Fully executed Jupyter Notebook with step-by-step EDA
-│
-├── screenshots/                       # High-res UI captures and mandatory EDA visualizations
-│   ├── 01_system_homepage.png
-│   ├── 02_notice_uploading.png
-│   ├── 03_admission_query.png
-│   ├── 04_interview_query.png
-│   ├── 05_source_documents.png
-│   ├── 07_eda_univariate_distribution.png
-│   ├── 08_eda_univariate_boxplot.png
-│   ├── 09_eda_bivariate_weather_vs_fee.png
-│   ├── 10_eda_bivariate_aqi_vs_category.png
-│   ├── 11_eda_multivariate_correlation_heatmap.png
-│   └── 12_eda_fused_insight_travel_advisory.png
-│
-└── report/
-    ├── project_report.md              # Comprehensive university submission report
-    ├── llm_evaluation_results.csv     # Empirical benchmark evaluation log
-    └── project_report.pdf             # Compiled submission-ready PDF document
-```
+## 12. Conclusion
 
----
+The reviewed pipeline preserves all 35 originals and contributes usable historical weather context to 17 notices. The paired benchmark observed an API-dependent improvement from 0/5 to 5/5. The result applies to these questions and source records. Lookups without verified location/date are explicitly incomplete.
 
-## 📚 References & Data Citations
+The local submission is organized under data, src, utils, notebooks, screenshots and report. The repository publication and historical course submission dates are separate from implementation verification.
 
-1. **OpenStreetMap Foundation:** Nominatim Geocoding API Documentation (2026). *https://nominatim.org/*
-2. **Open-Meteo GmbH:** Open-Source Weather and Air Quality REST API (2026). *https://open-meteo.com/*
-3. **Hipo Labs:** Global Universities Domain & Search API (2026). *https://github.com/Hipo/university-domains-list*
-4. **REST Countries Community:** REST Countries API v3.1 (2026). *https://restcountries.com/*
-5. **LangChain & ChromaDB:** Advanced Retrieval-Augmented Generation Architecture for LLMs (2026).
-6. **Groq Inc.:** Fast Inference LPU & Open-Weight LLM Serving (2026). *https://groq.com/*
+## 13. References
+
+Institutional source URLs and PDF paths: data/official_notice_manifest.csv and data/notice_source_review.csv.
+
+OpenStreetMap Nominatim: https://nominatim.org/release-docs/latest/api/Search/ and https://operations.osmfoundation.org/policies/nominatim/. © OpenStreetMap contributors.
+
+Open-Meteo historical weather: https://open-meteo.com/en/docs/historical-weather-api. Open-Meteo air quality and CAMS data sources: https://open-meteo.com/en/docs/air-quality-api.
+
+Hipo University Domains: https://github.com/Hipo/university-domains-list-api. REST Countries legacy API status: https://github.com/restcountries/restcountries/blob/master/README.md.
+
+Groq: https://console.groq.com/docs. ChromaDB: https://docs.trychroma.com/. LangChain: https://docs.langchain.com/.
